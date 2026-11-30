@@ -10,13 +10,11 @@
 
 package ripple.client.core.tcp.handler;
 
-import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.socket.nio.NioSocketChannel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ripple.client.RippleClient;
-import ripple.client.helper.Api;
 import ripple.common.entity.AbstractMessage;
 import ripple.common.entity.ClientMetadata;
 import ripple.common.tcp.Handler;
@@ -27,10 +25,8 @@ import ripple.common.tcp.message.GetClientListResponseItem;
 import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Queue;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /**
  * @author Zhen Tang
@@ -69,28 +65,18 @@ public class GetClientListResponseHandler implements Handler {
             clientList.add(new ClientMetadata(getClientListResponseItem.getAddress(), getClientListResponseItem.getPort()));
         }
 
-        this.getRippleClient().getClientListCache().put(getClientListResponse.getClientListSignature(), clientList);
-
-        ExecutorService pool = Executors.newFixedThreadPool(clientList.size());
-
-        Queue<AbstractMessage> pendingMessages = this.getRippleClient().getPendingMessages().get(getClientListResponse.getClientListSignature());
+        String signature = getClientListResponse.getClientListSignature();
+        Map<String, Queue<AbstractMessage>> pending = this.getRippleClient().getPendingMessages();
+        Queue<AbstractMessage> pendingMessages;
+        synchronized (pending) {
+            this.getRippleClient().getClientListCache().put(signature, clientList);
+            pendingMessages = pending.remove(signature);
+        }
         if (pendingMessages != null) {
-            while (!pendingMessages.isEmpty()) {
-                AbstractMessage toSend = pendingMessages.poll();
-                for (ClientMetadata clientMetadata : clientList) {
-                    Callable<Void> task = new Callable<Void>() {
-                        @Override
-                        public Void call() throws Exception {
-                            Channel channel = getRippleClient().findOrConnectToClient(clientMetadata);
-                            Api.syncAsync(channel, toSend);
-                            return null;
-                        }
-                    };
-                    pool.submit(task);
-                }
+            for (AbstractMessage toSend : pendingMessages) {
+                this.getRippleClient().forwardToClients(clientList, toSend);
             }
         }
-        pool.shutdown();
         return null;
     }
 }

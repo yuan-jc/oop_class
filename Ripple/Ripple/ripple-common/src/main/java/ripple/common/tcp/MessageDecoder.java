@@ -13,6 +13,7 @@ package ripple.common.tcp;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.ByteToMessageDecoder;
+import ripple.common.helper.TypeHelper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -44,8 +45,12 @@ public class MessageDecoder extends ByteToMessageDecoder {
     }
 
     public MessageDecoder(boolean packedFrame) {
+        this(packedFrame, packedFrame && PackedFrame.compressionEnabled());
+    }
+
+    MessageDecoder(boolean packedFrame, boolean allowCompression) {
         this.packedFrame = packedFrame;
-        this.allowCompression = packedFrame && PackedFrame.compressionEnabled();
+        this.allowCompression = allowCompression;
         this.setDecoders(new ConcurrentHashMap<>());
     }
 
@@ -66,7 +71,8 @@ public class MessageDecoder extends ByteToMessageDecoder {
         }
         Decoder decoder = this.getDecoders().get(messageType);
         if (decoder != null) {
-            Message message = decoder.decodePacked(byteBuf, messageType, compressed);
+            Message message = packedFrame ? decoder.decodePacked(byteBuf, messageType, compressed)
+                    : TypeHelper.withV0Body(() -> decoder.decode(byteBuf, messageType));
             out.add(message);
         } else {
             LOGGER.info("[MessageDecoder] decode(): Cannot find the decoder for the message type: {}.", messageType);

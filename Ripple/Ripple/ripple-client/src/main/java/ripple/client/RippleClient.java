@@ -20,6 +20,7 @@ import io.netty.channel.EventLoopGroup;
 import io.netty.channel.nio.NioEventLoopGroup;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.netty.channel.socket.nio.NioSocketChannel;
+import io.netty.util.concurrent.EventExecutor;
 import io.netty.handler.logging.LogLevel;
 import io.netty.handler.logging.LoggingHandler;
 import org.eclipse.jetty.server.Connector;
@@ -30,10 +31,10 @@ import org.eclipse.jetty.servlet.ServletHolder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ripple.client.core.HashingBasedSelector;
-import ripple.client.core.LoadBalancedSelector;
 import ripple.client.core.NodeSelector;
 import ripple.client.core.Worker;
 import ripple.client.core.tcp.ClientChannelInitializer;
+import ripple.client.core.tcp.ClientConnectionManager;
 import ripple.client.core.ui.AddConfigServlet;
 import ripple.client.core.ui.AddSubscriptionServlet;
 import ripple.client.core.ui.Endpoint;
@@ -59,17 +60,20 @@ import ripple.common.helper.StringTable;
 import ripple.common.resolver.LastWriteWinsResolver;
 import ripple.common.resolver.MessageBasedResolver;
 import ripple.common.storage.Storage;
-import ripple.common.storage.sqlite.SqliteStorage;
+import ripple.common.storage.StorageBackends;
 
 import javax.servlet.Servlet;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 
 /**
  * @author Zhen Tang
@@ -93,8 +97,8 @@ public class RippleClient {
     private List<NodeMetadata> nodeList;
     private Map<Item, NodeMetadata> mappingCache;
     private Map<Item, NodeMetadata> subscriptions;
-    private Map<NodeMetadata, Channel> serverConnections;
-    private Map<ClientMetadata, Channel> clientConnections;
+    private final ClientConnectionManager<NodeMetadata> serverConnections = new ClientConnectionManager<>(this::doConnect);
+    private final ClientConnectionManager<ClientMetadata> clientConnections = new ClientConnectionManager<>(this::doConnect);
     private NodeSelector nodeSelector;
     private ClientListCache clientListCache;
     private Map<String, Queue<AbstractMessage>> pendingMessages;
@@ -103,13 +107,11 @@ public class RippleClient {
     private MessageBasedResolver resolver;
 
     public RippleClient(List<NodeMetadata> nodeList, NodeSelector nodeSelector, String storageLocation, String address, String language) {
-        this.setStorage(new SqliteStorage(storageLocation, 3));
+        this.setStorage(StorageBackends.configured(storageLocation, 3));
         this.setRunning(false);
         this.setNodeList(nodeList);
         this.setMappingCache(new ConcurrentHashMap<>());
         this.setSubscriptions(new ConcurrentHashMap<>());
-        this.setServerConnections(new ConcurrentHashMap<>());
-        this.setClientConnections(new ConcurrentHashMap<>());
         this.setNodeSelector(nodeSelector);
         this.setClientListCache(new ClientListCache());
         this.setPendingMessages(new ConcurrentHashMap<>());
@@ -239,19 +241,25 @@ public class RippleClient {
     }
 
     public Map<NodeMetadata, Channel> getServerConnections() {
-        return serverConnections;
+        return serverConnections.getConnections();
     }
 
     public void setServerConnections(Map<NodeMetadata, Channel> serverConnections) {
-        this.serverConnections = serverConnections;
+        if (serverConnections != this.getServerConnections()) {
+            this.getServerConnections().clear();
+            this.getServerConnections().putAll(serverConnections);
+        }
     }
 
     public Map<ClientMetadata, Channel> getClientConnections() {
-        return clientConnections;
+        return clientConnections.getConnections();
     }
 
     public void setClientConnections(Map<ClientMetadata, Channel> clientConnections) {
-        this.clientConnections = clientConnections;
+        if (clientConnections != this.getClientConnections()) {
+            this.getClientConnections().clear();
+            this.getClientConnections().putAll(clientConnections);
+        }
     }
 
     public NodeSelector getNodeSelector() {
@@ -384,9 +392,10 @@ public class RippleClient {
         if (!this.isRunning()) {
             this.start();
         }
-        Channel channel = this.findOrConnectToServer(applicationName, key);
         Item item = new Item(applicationName, key);
-        this.getSubscriptions().put(item, this.getMappingCache().get(item));
+        NodeMetadata node = this.resolveServerNode(item);
+        Channel channel = this.findOrConnectToServer(node);
+        this.getSubscriptions().put(item, node);
         Api.subscribeAsync(channel, applicationName, key, this.getAddress(), this.getApiPort());
     }
 
@@ -394,8 +403,12 @@ public class RippleClient {
         if (!this.isRunning()) {
             this.start();
         }
-        Channel channel = this.findOrConnectToServer(applicationName, key);
-        this.getSubscriptions().remove(new Item(applicationName, key));
+        Item item = new Item(applicationName, key);
+        NodeMetadata owner = this.getSubscriptions().get(item);
+        Channel channel = this.findOrConnectToServer(owner != null ? owner : this.resolveServerNode(item));
+        if (owner != null) {
+            this.getSubscriptions().remove(item, owner);
+        }
         Api.unsubscribeAsync(channel, applicationName, key, this.getAddress(), this.getApiPort());
     }
 
@@ -436,36 +449,19 @@ public class RippleClient {
     }
 
     public Channel findOrConnectToServer(String applicationName, String key) {
-        Item item = new Item(applicationName, key);
+        return this.findOrConnectToServer(this.resolveServerNode(new Item(applicationName, key)));
+    }
 
-        // Double check
-        if (this.getMappingCache().get(item) == null) {
-            synchronized (this) {
-                if (this.getMappingCache().get(item) == null) {
-                    this.getMappingCache().put(item
-                            , this.getNodeSelector().selectNodeToConnect(applicationName, key, this.getNodeList()));
-                }
+    private NodeMetadata resolveServerNode(Item item) {
+        // Cache the target before opening a connection: channelActive looks up server metadata here.
+        return this.getMappingCache().compute(item, (route, cachedNode) -> {
+            NodeMetadata selected = this.getNodeSelector().resolveNode(route.getApplicationName(), route.getKey(),
+                    this.getNodeList(), cachedNode, this.getServerCpuUsage()::get);
+            if (selected == null) {
+                throw new IllegalStateException("Node selector returned no target for " + route);
             }
-        }
-        NodeMetadata nodeMetadata = this.getMappingCache().get(item);
-
-        // TODO: Need refactoring
-        // For load balance
-        if (this.getNodeSelector() instanceof LoadBalancedSelector) {
-            double threshold = ((LoadBalancedSelector) this.getNodeSelector()).getCpuThreshold();
-            if (this.getServerCpuUsage().get(nodeMetadata) > threshold) {
-                synchronized (this) {
-                    this.getMappingCache().put(item
-                            , this.getNodeSelector().selectNodeToConnect(applicationName, key, this.getNodeList()));
-                }
-            }
-        }
-
-        Channel channel = this.getServerConnections().get(nodeMetadata);
-        if (channel == null) {
-            this.getServerConnections().put(nodeMetadata, this.doConnect(nodeMetadata.getAddress(), nodeMetadata.getPort()));
-        }
-        return this.getServerConnections().get(nodeMetadata);
+            return selected;
+        });
     }
 
     public Channel findOrConnectToServer(int serverId) {
@@ -476,47 +472,68 @@ public class RippleClient {
                 break;
             }
         }
-        if (nodeMetadata == null) {
-            return null;
-        }
-        Channel channel = this.getServerConnections().get(nodeMetadata);
-        if (channel == null) {
-            this.getServerConnections().put(nodeMetadata, this.doConnect(nodeMetadata.getAddress(), nodeMetadata.getPort()));
-        }
-        return this.getServerConnections().get(nodeMetadata);
+        return nodeMetadata == null ? null : this.findOrConnectToServer(nodeMetadata);
+    }
+
+    private Channel findOrConnectToServer(NodeMetadata nodeMetadata) {
+        return this.awaitConnection(serverConnections.connect(nodeMetadata, nodeMetadata.getAddress(), nodeMetadata.getPort()));
     }
 
     public Channel findOrConnectToClient(ClientMetadata clientMetadata) {
-        Channel channel = this.getClientConnections().get(clientMetadata);
-        if (channel == null) {
-            this.getClientConnections().put(clientMetadata, this.doConnect(clientMetadata.getAddress(), clientMetadata.getPort()));
-        }
-        return this.getClientConnections().get(clientMetadata);
+        return this.awaitConnection(this.connectToClientAsync(clientMetadata));
     }
 
-    private Channel doConnect(String address, int port) {
-        try {
-            Bootstrap bootstrap = new Bootstrap();
-            bootstrap.group(this.getWorkerGroup())
-                    .channel(NioSocketChannel.class)
-                    .option(ChannelOption.TCP_NODELAY, Boolean.TRUE)
-                    .option(ChannelOption.SO_REUSEADDR, true) // TODO: Trick
-                    .handler(new ClientChannelInitializer(this));
+    public CompletableFuture<Channel> connectToClientAsync(ClientMetadata clientMetadata) {
+        ClientMetadata peer = new ClientMetadata(clientMetadata.getAddress(), clientMetadata.getPort());
+        return clientConnections.connect(peer, peer.getAddress(), peer.getPort());
+    }
 
-            CountDownLatch latch = new CountDownLatch(1);
-            ChannelFuture future = bootstrap.connect(address, port).addListener(new ChannelFutureListener() {
-                @Override
-                public void operationComplete(ChannelFuture channelFuture) throws Exception {
-                    LOGGER.info("[RippleClient] doConnect: Completed.");
-                    latch.countDown();
-                }
-            });
-            latch.await();
-            return future.channel();
-        } catch (Exception exception) {
-            exception.printStackTrace();
-            return null;
+    public void forwardToClients(List<ClientMetadata> recipients, AbstractMessage message) {
+        for (ClientMetadata recipient : recipients) {
+            this.connectToClientAsync(recipient)
+                    .thenCompose(channel -> {
+                        CompletableFuture<Void> sent = new CompletableFuture<>();
+                        Api.syncAsync(channel, message).addListener(result -> {
+                            if (result.isSuccess()) {
+                                sent.complete(null);
+                            } else {
+                                sent.completeExceptionally(result.cause());
+                            }
+                        });
+                        return sent;
+                    })
+                    .exceptionally(cause -> {
+                        LOGGER.warn("Could not forward message {} to {}.", message.getUuid(), recipient, cause);
+                        return null;
+                    });
         }
+    }
+
+    private Channel awaitConnection(CompletableFuture<Channel> connection) {
+        if (!connection.isDone() && this.getWorkerGroup() != null) {
+            for (EventExecutor executor : this.getWorkerGroup()) {
+                if (executor.inEventLoop()) {
+                    throw new IllegalStateException("Cannot wait for a connection on the Netty event loop");
+                }
+            }
+        }
+        try {
+            return connection.get();
+        } catch (InterruptedException cause) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while waiting for a connection", cause);
+        } catch (ExecutionException cause) {
+            throw new IllegalStateException(cause.getCause().getMessage(), cause.getCause());
+        }
+    }
+
+    private ChannelFuture doConnect(String address, int port) {
+        return new Bootstrap().group(this.getWorkerGroup())
+                .channel(NioSocketChannel.class)
+                .option(ChannelOption.TCP_NODELAY, Boolean.TRUE)
+                .option(ChannelOption.SO_REUSEADDR, true)
+                .handler(new ClientChannelInitializer(this))
+                .connect(InetSocketAddress.createUnresolved(address, port));
     }
 
     public synchronized boolean start() {

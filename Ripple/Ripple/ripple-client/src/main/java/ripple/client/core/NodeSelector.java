@@ -13,10 +13,18 @@ package ripple.client.core;
 import ripple.common.entity.NodeMetadata;
 
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * @author Zhen Tang
  */
+@FunctionalInterface
 public interface NodeSelector {
     NodeMetadata selectNodeToConnect(String applicationName, String key, List<NodeMetadata> nodeList);
+
+    /** Resolves a non-null target. A null CPU reading means no sample is available. */
+    default NodeMetadata resolveNode(String applicationName, String key, List<NodeMetadata> nodeList,
+                                     NodeMetadata cachedNode, Function<NodeMetadata, Double> cpuUsage) {
+        return cachedNode != null ? cachedNode : this.selectNodeToConnect(applicationName, key, nodeList);
+    }
 }

@@ -144,7 +144,7 @@ public final class Api {
         channel.writeAndFlush(unsubscribeRequest);
     }
 
-    public static void getClientListAsync(Channel channel, String clientListSignature) {
+    public static ChannelFuture getClientListAsync(Channel channel, String clientListSignature) {
         InetSocketAddress localAddress = ((NioSocketChannel) channel).localAddress();
         InetSocketAddress remoteAddress = ((NioSocketChannel) channel).remoteAddress();
         GetClientListRequest getClientListRequest = new GetClientListRequest();
@@ -153,10 +153,10 @@ public final class Api {
         LOGGER.info("[Api] [{}:{}<-->{}:{}] Send GET_CLIENT_LIST request. UUID = {}, Client List Signature = {}."
                 , localAddress.getHostString(), localAddress.getPort(), remoteAddress.getHostString()
                 , remoteAddress.getPort(), getClientListRequest.getUuid(), getClientListRequest.getClientListSignature());
-        channel.writeAndFlush(getClientListRequest);
+        return channel.writeAndFlush(getClientListRequest);
     }
 
-    public static void syncAsync(Channel channel, AbstractMessage message) {
+    public static ChannelFuture syncAsync(Channel channel, AbstractMessage message) {
         SyncRequest syncRequest = new SyncRequest();
         syncRequest.setUuid(UUID.randomUUID());
         syncRequest.setMessageUuid(message.getUuid());
@@ -184,7 +184,7 @@ public final class Api {
                 , syncRequest.getBaseMessageUuid(), syncRequest.getAtomicOperation()
                 , syncRequest.getValue(), SimpleDateFormat.getDateTimeInstance().format(syncRequest.getLastUpdate())
                 , syncRequest.getLastUpdateServerId());
-        channel.writeAndFlush(syncRequest);
+        return channel.writeAndFlush(syncRequest);
     }
 
     public static void systemInfoAsync(Channel channel) {

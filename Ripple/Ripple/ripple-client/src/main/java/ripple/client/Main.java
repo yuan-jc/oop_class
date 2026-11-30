@@ -120,7 +120,6 @@ public class Main {
             LoadBalancedSelector selector = new LoadBalancedSelector(new ModHashing(Integer.parseInt(candidateCount), Integer.parseInt(divisor))
                     , Double.parseDouble(backupRatio), Double.parseDouble(cpuThreshold));
             client = new RippleClient(nodeList, selector, storageLocation, address);
-            selector.setRippleClient(client);
         }
         client.setUiPort(Integer.parseInt(uiPort));
         client.setApiPort(Integer.parseInt(apiPort));

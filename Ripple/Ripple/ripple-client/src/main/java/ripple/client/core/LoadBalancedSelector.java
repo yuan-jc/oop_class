@@ -12,82 +12,60 @@ package ripple.client.core;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import ripple.client.RippleClient;
 import ripple.common.entity.NodeMetadata;
 import ripple.common.hashing.Hashing;
 
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * @author Zhen Tang
  */
-public class LoadBalancedSelector implements NodeSelector {
-    private static final Logger LOGGER = LoggerFactory.getLogger(Worker.class);
-    private Hashing hashing;
-    private RippleClient rippleClient;
-    private double backupRatio;
-    private double cpuThreshold;
-
-    public Hashing getHashing() {
-        return hashing;
-    }
-
-    private void setHashing(Hashing hashing) {
-        this.hashing = hashing;
-    }
-
-    public RippleClient getRippleClient() {
-        return rippleClient;
-    }
-
-    public void setRippleClient(RippleClient rippleClient) {
-        this.rippleClient = rippleClient;
-    }
+public class LoadBalancedSelector extends AbstractHashingNodeSelector {
+    private static final Logger LOGGER = LoggerFactory.getLogger(LoadBalancedSelector.class);
+    private final double backupRatio;
+    private final double cpuThreshold;
 
     public double getBackupRatio() {
         return backupRatio;
-    }
-
-    private void setBackupRatio(double backupRatio) {
-        this.backupRatio = backupRatio;
     }
 
     public double getCpuThreshold() {
         return cpuThreshold;
     }
 
-    private void setCpuThreshold(double cpuThreshold) {
+    public LoadBalancedSelector(Hashing hashing, double backupRatio, double cpuThreshold) {
+        super(hashing);
+        this.backupRatio = backupRatio;
         this.cpuThreshold = cpuThreshold;
     }
 
-    public LoadBalancedSelector(Hashing hashing, double backupRatio, double cpuThreshold) {
-        this.setHashing(hashing);
-        this.setBackupRatio(backupRatio);
-        this.setCpuThreshold(cpuThreshold);
+    @Override
+    protected boolean shouldReuseCachedNode(NodeMetadata cachedNode, Function<NodeMetadata, Double> cpuUsage) {
+        return !this.isOverloaded(cachedNode, cpuUsage);
     }
 
-    //  Randomly select
     @Override
-    public NodeMetadata selectNodeToConnect(String applicationName, String key, List<NodeMetadata> nodeList) {
-        List<NodeMetadata> totalList = this.getHashing().hashing(applicationName, key, nodeList);
-        boolean backupEnabled = false;
-        int lastIndex = (int) Math.ceil(totalList.size() * (1 - this.getBackupRatio()));
-        if (lastIndex >= totalList.size()) {
-            lastIndex = totalList.size() - 1;
+    protected List<NodeMetadata> eligibleCandidates(List<NodeMetadata> candidates,
+                                                     Function<NodeMetadata, Double> cpuUsage) {
+        int size = candidates.size();
+        if (size <= 1) {
+            return candidates;
         }
-        int i = 0;
-        for (i = 0; i < lastIndex; i++) {
-            NodeMetadata nodeMetadata = totalList.get(i);
-            if (this.getRippleClient().getServerCpuUsage().containsKey(nodeMetadata)) {
-                if (this.getRippleClient().getServerCpuUsage().get(nodeMetadata) > this.getCpuThreshold()) {
-                    LOGGER.info("[LoadBalancedSelector] Server {} is overload. Enabling backup nodes.", nodeMetadata.getId());
-                    backupEnabled = true;
-                    break;
-                }
+        // With multiple candidates, keep at least one main node and one backup node.
+        int mainCount = Math.max(1, Math.min(size - 1, (int) Math.ceil(size * (1 - this.backupRatio))));
+        List<NodeMetadata> mainNodes = candidates.subList(0, mainCount);
+        for (NodeMetadata node : mainNodes) {
+            if (this.isOverloaded(node, cpuUsage)) {
+                LOGGER.info("[LoadBalancedSelector] Server {} is overloaded. Enabling backup nodes.", node.getId());
+                return candidates;
             }
         }
-        List<NodeMetadata> candidates = backupEnabled ? totalList : totalList.subList(0, lastIndex);
-        int index = (int) (Math.random() * candidates.size());
-        return candidates.get(index);
+        return mainNodes;
+    }
+
+    private boolean isOverloaded(NodeMetadata node, Function<NodeMetadata, Double> cpuUsage) {
+        Double usage = cpuUsage.apply(node);
+        return usage != null && usage > this.cpuThreshold;
     }
 }

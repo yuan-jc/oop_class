@@ -19,7 +19,7 @@ import ripple.common.entity.AbstractMessage;
 import ripple.common.entity.Constants;
 import ripple.common.entity.DeleteMessage;
 import ripple.common.entity.IncrementalUpdateMessage;
-import ripple.common.entity.Item;
+import ripple.common.storage.MessagePersistence;
 import ripple.common.entity.UpdateMessage;
 import ripple.common.tcp.Handler;
 import ripple.common.tcp.Message;
@@ -50,21 +50,6 @@ public class SyncRequestHandler implements Handler {
 
     public SyncRequestHandler(RippleClient rippleClient) {
         this.setRippleClient(rippleClient);
-    }
-
-    private Result applyMessage(AbstractMessage message) {
-        String applicationName = message.getApplicationName();
-        String key = message.getKey();
-        Item item = this.getRippleClient().getStorage().getItemService().getItem(applicationName, key);
-        if (item == null) {
-            this.getRippleClient().getStorage().getItemService().newItem(applicationName, key);
-        }
-        if (!this.getRippleClient().getStorage().getMessageService().exist(message.getUuid())) {
-            this.getRippleClient().getStorage().getMessageService().newMessage(message);
-            return Result.SUCCESS;
-        } else {
-            return Result.DUPLICATED;
-        }
     }
 
     @Override
@@ -113,7 +98,7 @@ public class SyncRequestHandler implements Handler {
                     , syncRequest.getValue(), syncRequest.getLastUpdate(), syncRequest.getLastUpdateServerId());
         }
 
-        Result result = this.applyMessage(msg);
+        Result result = MessagePersistence.store(this.getRippleClient().getStorage(), msg);
 
         // For logging
         try {

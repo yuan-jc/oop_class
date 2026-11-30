@@ -34,8 +34,9 @@ import ripple.common.helper.EnglishStringTable;
 import ripple.common.helper.StringTable;
 import ripple.common.resolver.LastWriteWinsResolver;
 import ripple.common.resolver.MessageBasedResolver;
+import ripple.common.storage.MessagePersistence;
 import ripple.common.storage.Storage;
-import ripple.common.storage.sqlite.SqliteStorage;
+import ripple.common.storage.StorageBackends;
 import ripple.common.tcp.message.Result;
 import ripple.server.core.dispatcher.ClientDispatcher;
 import ripple.server.core.dispatcher.EqualDivisionClientDispatcher;
@@ -292,7 +293,7 @@ public class Node {
         this.setId(id);
         this.setOverlay(overlay);
         this.setTracker(new Tracker(this, overlay));
-        this.setStorage(new SqliteStorage(storageLocation, 3));
+        this.setStorage(StorageBackends.configured(storageLocation, 3));
         this.setHealthManager(new HealthManager(this));
         this.setWorker(new Worker(this));
 
@@ -382,13 +383,13 @@ public class Node {
     }
 
     public Result propagateMessage(final AbstractMessage message) {
-        // Check duplicated messages
-        if (this.getStorage().getMessageService().exist(message.getUuid())) {
-            return Result.DUPLICATED;
+        Result result = MessagePersistence.store(this.getStorage(), message);
+        if (result != Result.SUCCESS) {
+            if (result == Result.STORAGE_FAILURE) {
+                LOGGER.warn("[Node {}] Could not persist message {}.", this.getId(), message.getUuid());
+            }
+            return result;
         }
-
-        // Update local storage
-        this.applyMessageToStorage(message);
 
         // Init ACK if it is the message source
         if (message.getLastUpdateServerId() == this.getId()) {
@@ -479,17 +480,6 @@ public class Node {
             this.getClientDispatcher().notifyClients(clients, message);
         }
     }
-
-    private void applyMessageToStorage(AbstractMessage message) {
-        String applicationName = message.getApplicationName();
-        String key = message.getKey();
-        Item item = this.getStorage().getItemService().getItem(applicationName, key);
-        if (item == null) {
-            this.getStorage().getItemService().newItem(applicationName, key);
-        }
-        this.getStorage().getMessageService().newMessage(message);
-    }
-
 
     public synchronized boolean start() {
         if (this.isRunning()) {

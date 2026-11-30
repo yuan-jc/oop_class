@@ -77,10 +77,11 @@ public class DirBasedStorage implements Storage {
 
     public DirBasedStorage(String location, int maxNumberOfMessagePerItem) {
         this.setLocation(location);
-        this.setItemService(new DirBasedItemService(this));
-        this.setMessageService(new DirBasedMessageService(this));
-        this.setAckService(new DirBasedAckService(this));
-        this.setRecycleStrategy(new DirBasedMaxNumberRecycleStrategy(this, maxNumberOfMessagePerItem));
+        DirBasedFamilyFactory family = new DirBasedFamilyFactory();
+        this.setItemService(family.items(this));
+        this.setMessageService(family.messages(this));
+        this.setAckService(family.acknowledgements(this));
+        this.setRecycleStrategy(family.recycling(this, maxNumberOfMessagePerItem));
         this.init();
     }
 

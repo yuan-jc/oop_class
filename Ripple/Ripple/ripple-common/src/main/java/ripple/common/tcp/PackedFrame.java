@@ -10,10 +10,9 @@
 
 package ripple.common.tcp;
 
-import io.netty.buffer.ByteBuf;
+import ripple.common.config.RippleConfig;
+
 import io.netty.channel.ChannelPipeline;
-import io.netty.handler.codec.LengthFieldBasedFrameDecoder;
-import io.netty.handler.codec.LengthFieldPrepender;
 
 /** Four-byte header: [6 reserved bits | 1 compression bit | 5 type bits | 20 body-length bits]. */
 public final class PackedFrame {
@@ -26,21 +25,17 @@ public final class PackedFrame {
     static final int RESERVED_MASK = 0xfc000000;
 
     static boolean compressionEnabled() {
-        return Boolean.getBoolean("ripple.wire.frameCompression");
+        return RippleConfig.enabled("ripple.wire.frameCompression");
     }
 
     private PackedFrame() {
     }
 
-    /** Install framing and return the mode to use for both message codecs. */
+    /** @deprecated Use WireProtocolFactory.configured().install(...) for a complete family. */
+    @Deprecated
     public static boolean configure(ChannelPipeline pipeline) {
-        boolean packed = Boolean.getBoolean("ripple.wire.packedFrame");
-        if (packed) {
-            pipeline.addLast(new PackedFrameDecoder());
-        } else {
-            pipeline.addLast(new LengthFieldBasedFrameDecoder(MAX_FRAME_BYTES, 0, HEADER_BYTES, 0, HEADER_BYTES));
-            pipeline.addLast(new LengthFieldPrepender(HEADER_BYTES));
-        }
+        boolean packed = RippleConfig.enabled("ripple.wire.packedFrame");
+        WireProtocolFactory.forMode(packed).installFraming(pipeline);
         return packed;
     }
 }

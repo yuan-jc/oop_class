@@ -87,10 +87,11 @@ public class SqliteStorage implements Storage {
 
     public SqliteStorage(String location, int maxNumberOfMessagePerItem) {
         this.setLocation(location);
-        this.setItemService(new SqliteItemService(this));
-        this.setMessageService(new SqliteMessageService(this));
-        this.setAckService(new SqliteAckService(this));
-        this.setRecycleStrategy(new SqliteMaxNumberRecycleStrategy(this, maxNumberOfMessagePerItem));
+        SqliteFamilyFactory family = new SqliteFamilyFactory();
+        this.setItemService(family.items(this));
+        this.setMessageService(family.messages(this));
+        this.setAckService(family.acknowledgements(this));
+        this.setRecycleStrategy(family.recycling(this, maxNumberOfMessagePerItem));
         this.init();
     }
 

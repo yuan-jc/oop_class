@@ -22,21 +22,21 @@ import ripple.common.entity.ClientMetadata;
 import ripple.common.entity.Constants;
 import ripple.common.entity.DeleteMessage;
 import ripple.common.entity.IncrementalUpdateMessage;
-import ripple.common.entity.Item;
 import ripple.common.entity.UpdateMessage;
+import ripple.common.storage.MessagePersistence;
 import ripple.common.tcp.Handler;
 import ripple.common.tcp.Message;
 import ripple.common.tcp.message.DispatchRequest;
 import ripple.common.tcp.message.DispatchResponse;
+import ripple.common.tcp.message.Result;
 
 import java.net.InetSocketAddress;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
-import java.util.concurrent.Callable;
+import java.util.Map;
+import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 public class DispatchRequestHandler implements Handler {
     private static final Logger LOGGER = LoggerFactory.getLogger(DispatchRequestHandler.class);
@@ -54,18 +54,6 @@ public class DispatchRequestHandler implements Handler {
         this.setRippleClient(rippleClient);
     }
 
-    private void applyMessage(AbstractMessage message) {
-        String applicationName = message.getApplicationName();
-        String key = message.getKey();
-        Item item = this.getRippleClient().getStorage().getItemService().getItem(applicationName, key);
-        if (item == null) {
-            this.getRippleClient().getStorage().getItemService().newItem(applicationName, key);
-        }
-        if (!this.getRippleClient().getStorage().getMessageService().exist(message.getUuid())) {
-            this.getRippleClient().getStorage().getMessageService().newMessage(message);
-        }
-    }
-
     @Override
     public Message handle(ChannelHandlerContext channelHandlerContext, Message message) {
         DispatchRequest dispatchRequest = (DispatchRequest) message;
@@ -75,6 +63,7 @@ public class DispatchRequestHandler implements Handler {
         SimpleDateFormat simpleDateFormat = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS");
 
 
+        AbstractMessage msg = null;
         if (dispatchRequest.getOperationType().equals(Constants.MESSAGE_TYPE_UPDATE)) {
             LOGGER.info("[DispatchRequestHandler] [{}:{}<-->{}:{}] Receive DISPATCH request. UUID = {}, Client List Signature = {}, Message UUID = {}" +
                             ", Operation Type = {}, Application Name = {}, Key = {}, Value = {}, Last Update = {}" +
@@ -84,10 +73,8 @@ public class DispatchRequestHandler implements Handler {
                     , dispatchRequest.getOperationType(), dispatchRequest.getApplicationName(), dispatchRequest.getKey()
                     , dispatchRequest.getValue(), SimpleDateFormat.getDateTimeInstance().format(dispatchRequest.getLastUpdate())
                     , dispatchRequest.getLastUpdateServerId());
-            AbstractMessage msg = new UpdateMessage(dispatchRequest.getMessageUuid(), dispatchRequest.getApplicationName()
+            msg = new UpdateMessage(dispatchRequest.getMessageUuid(), dispatchRequest.getApplicationName()
                     , dispatchRequest.getKey(), dispatchRequest.getValue(), dispatchRequest.getLastUpdate(), dispatchRequest.getLastUpdateServerId());
-            this.applyMessage(msg);
-            this.dispatchMessage(dispatchRequest, msg);
         } else if (dispatchRequest.getOperationType().equals(Constants.MESSAGE_TYPE_DELETE)) {
             LOGGER.info("[DispatchRequestHandler] [{}:{}<-->{}:{}] Receive DISPATCH request. UUID = {}, Client List Signature = {}, Message UUID = {}" +
                             ", Operation Type = {}, Application Name = {}, Key = {}, Last Update = {}" +
@@ -96,10 +83,8 @@ public class DispatchRequestHandler implements Handler {
                     , remoteAddress.getPort(), dispatchRequest.getUuid(), dispatchRequest.getClientListSignature(), dispatchRequest.getMessageUuid()
                     , dispatchRequest.getOperationType(), dispatchRequest.getApplicationName(), dispatchRequest.getKey()
                     , SimpleDateFormat.getDateTimeInstance().format(dispatchRequest.getLastUpdate()), dispatchRequest.getLastUpdateServerId());
-            AbstractMessage msg = new DeleteMessage(dispatchRequest.getMessageUuid(), dispatchRequest.getApplicationName()
+            msg = new DeleteMessage(dispatchRequest.getMessageUuid(), dispatchRequest.getApplicationName()
                     , dispatchRequest.getKey(), dispatchRequest.getLastUpdate(), dispatchRequest.getLastUpdateServerId());
-            this.applyMessage(msg);
-            this.dispatchMessage(dispatchRequest, msg);
         } else if (dispatchRequest.getOperationType().equals(Constants.MESSAGE_TYPE_INCREMENTAL_UPDATE)) {
             LOGGER.info("[DispatchRequestHandler] [{}:{}<-->{}:{}] Receive DISPATCH request. UUID = {}, Client List Signature = {}, Message UUID = {}" +
                             ", Operation Type = {}, Application Name = {}, Key = {}, Base Message UUID = {}" +
@@ -109,11 +94,15 @@ public class DispatchRequestHandler implements Handler {
                     , dispatchRequest.getOperationType(), dispatchRequest.getApplicationName(), dispatchRequest.getKey()
                     , dispatchRequest.getBaseMessageUuid(), dispatchRequest.getAtomicOperation(), dispatchRequest.getValue()
                     , SimpleDateFormat.getDateTimeInstance().format(dispatchRequest.getLastUpdate()), dispatchRequest.getLastUpdateServerId());
-            AbstractMessage msg = new IncrementalUpdateMessage(dispatchRequest.getMessageUuid(), dispatchRequest.getApplicationName()
+            msg = new IncrementalUpdateMessage(dispatchRequest.getMessageUuid(), dispatchRequest.getApplicationName()
                     , dispatchRequest.getKey(), dispatchRequest.getBaseMessageUuid(), dispatchRequest.getAtomicOperation()
                     , dispatchRequest.getValue(), dispatchRequest.getLastUpdate(), dispatchRequest.getLastUpdateServerId());
-            this.applyMessage(msg);
-            this.dispatchMessage(dispatchRequest, msg);
+        }
+
+        // Even a previously stored message may still need to be dispatched to these recipients.
+        boolean accepted = msg != null && MessagePersistence.store(this.getRippleClient().getStorage(), msg) != Result.STORAGE_FAILURE;
+        if (accepted) {
+            this.dispatchMessage(channelHandlerContext.channel(), dispatchRequest.getClientListSignature(), msg);
         }
 
         // For logging
@@ -132,42 +121,37 @@ public class DispatchRequestHandler implements Handler {
 
         DispatchResponse dispatchResponse = new DispatchResponse();
         dispatchResponse.setUuid(dispatchRequest.getUuid());
-        dispatchResponse.setSuccess(true);
+        dispatchResponse.setSuccess(accepted);
         LOGGER.info("[DispatchRequestHandler] [{}:{}<-->{}:{}] Send DISPATCH response. UUID = {}, Success = {}."
                 , localAddress.getHostString(), localAddress.getPort(), remoteAddress.getHostString()
                 , remoteAddress.getPort(), dispatchResponse.getUuid(), dispatchResponse.isSuccess());
         return dispatchResponse;
     }
 
-    private void dispatchMessage(DispatchRequest dispatchRequest, AbstractMessage msg) {
-        // Get client list and dispatch messages
-        List<ClientMetadata> clientList = this.getRippleClient().getClientListCache().get(dispatchRequest.getClientListSignature());
+    private void dispatchMessage(Channel source, String signature, AbstractMessage msg) {
+        Map<String, Queue<AbstractMessage>> pending = this.getRippleClient().getPendingMessages();
+        List<ClientMetadata> clientList;
+        synchronized (pending) {
+            clientList = this.getRippleClient().getClientListCache().get(signature);
+            if (clientList == null) {
+                pending.computeIfAbsent(signature, ignored -> new ConcurrentLinkedQueue<>()).offer(msg);
+            }
+        }
         if (clientList == null) {
-            Channel channel = this.getRippleClient().findOrConnectToServer(dispatchRequest.getApplicationName(), dispatchRequest.getKey());
-            Api.getClientListAsync(channel, dispatchRequest.getClientListSignature());
-            // Double check
-            if (this.getRippleClient().getPendingMessages().get(dispatchRequest.getClientListSignature()) == null) {
-                synchronized (this.getRippleClient().getPendingMessages()) {
-                    if (this.getRippleClient().getPendingMessages().get(dispatchRequest.getClientListSignature()) == null) {
-                        this.getRippleClient().getPendingMessages().put(dispatchRequest.getClientListSignature(), new ConcurrentLinkedQueue<>());
+            // The server that sent DISPATCH owns the list for this signature.
+            Api.getClientListAsync(source, signature).addListener(result -> {
+                if (!result.isSuccess()) {
+                    synchronized (pending) {
+                        Queue<AbstractMessage> queue = pending.get(signature);
+                        if (queue != null && queue.remove(msg) && queue.isEmpty()) {
+                            pending.remove(signature);
+                        }
                     }
+                    LOGGER.warn("Could not request client list {} for dispatch {}.", signature, msg.getUuid(), result.cause());
                 }
-            }
-            this.getRippleClient().getPendingMessages().get(dispatchRequest.getClientListSignature()).offer(msg);
+            });
         } else {
-            ExecutorService pool = Executors.newFixedThreadPool(clientList.size());
-            for (ClientMetadata clientMetadata : clientList) {
-                Callable<Void> task = new Callable<Void>() {
-                    @Override
-                    public Void call() throws Exception {
-                        Channel channel = getRippleClient().findOrConnectToClient(clientMetadata);
-                        Api.syncAsync(channel, msg);
-                        return null;
-                    }
-                };
-                pool.submit(task);
-            }
-            pool.shutdown();
+            this.getRippleClient().forwardToClients(clientList, msg);
         }
     }
 }

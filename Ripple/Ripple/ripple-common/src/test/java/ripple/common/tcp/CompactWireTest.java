@@ -481,6 +481,35 @@ public class CompactWireTest {
                 .writeInt(request.getLastUpdateServerId()).writeInt(request.getFromId());
     }
 
+    @Test
+    public void ordinaryFamilyUsesV0SyncLayoutEvenWithCompactBodiesEnabled() {
+        System.setProperty(PROPERTY, "true");
+        EmbeddedChannel channel = new EmbeddedChannel();
+        WireProtocolFactory.forMode(false).install(channel.pipeline(), MessageCodecRegistry::registerCommon);
+        try {
+            for (String op : Arrays.asList(Constants.MESSAGE_TYPE_UPDATE, Constants.MESSAGE_TYPE_DELETE,
+                    Constants.MESSAGE_TYPE_INCREMENTAL_UPDATE)) {
+                SyncRequest request = request(op);
+                ByteBuf body = legacyBytes(request);
+                ByteBuf frame = Unpooled.buffer();
+                try {
+                    assertTrue(channel.writeOutbound(request));
+                    ByteBuf part;
+                    while ((part = channel.readOutbound()) != null) {
+                        try { frame.writeBytes(part); } finally { part.release(); }
+                    }
+                    assertEquals(body.readableBytes(), frame.getInt(0));
+                    assertEquals(body, frame.slice(4, frame.readableBytes() - 4));
+                    assertTrue(channel.writeInbound(frame.retainedDuplicate()));
+                    assertRequestEquals(request, channel.readInbound());
+                } finally {
+                    frame.release();
+                    body.release();
+                }
+            }
+        } finally { channel.finishAndReleaseAll(); }
+    }
+
     private static void legacyString(String value, ByteBuf buffer) {
         byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
         buffer.writeInt(bytes.length).writeBytes(bytes);

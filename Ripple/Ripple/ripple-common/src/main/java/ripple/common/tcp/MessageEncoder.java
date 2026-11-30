@@ -14,6 +14,7 @@ import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.MessageToByteEncoder;
 import io.netty.handler.codec.EncoderException;
+import ripple.common.helper.TypeHelper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -44,8 +45,12 @@ public class MessageEncoder extends MessageToByteEncoder<Message> {
     }
 
     public MessageEncoder(boolean packedFrame) {
+        this(packedFrame, packedFrame && PackedFrame.compressionEnabled());
+    }
+
+    MessageEncoder(boolean packedFrame, boolean allowCompression) {
         this.packedFrame = packedFrame;
-        this.allowCompression = packedFrame && PackedFrame.compressionEnabled();
+        this.allowCompression = allowCompression;
         this.setEncoders(new ConcurrentHashMap<>());
     }
 
@@ -58,7 +63,10 @@ public class MessageEncoder extends MessageToByteEncoder<Message> {
         Encoder encoder = this.getEncoders().get(message.getType());
         if (encoder != null) {
             if (!packedFrame) {
-                encoder.encode(message, out);
+                TypeHelper.withV0Body(() -> {
+                    encoder.encode(message, out);
+                    return null;
+                });
                 return;
             }
             int start = out.writerIndex();

@@ -96,10 +96,11 @@ public class PMBasedStorage implements Storage {
     public PMBasedStorage(String location, String cacheLocation, int maxNumberOfMessagePerItem) {
         this.setLocation(location);
         this.setCacheLocation(cacheLocation);
-        this.setItemService(new PMBasedItemService(this));
-        this.setMessageService(new PMBasedMessageService(this));
-        this.setAckService(new PMBasedAckService(this));
-        this.setRecycleStrategy(new PMBasedMaxNumberRecycleStrategy(this, maxNumberOfMessagePerItem));
+        PMBasedFamilyFactory family = new PMBasedFamilyFactory();
+        this.setItemService(family.items(this));
+        this.setMessageService(family.messages(this));
+        this.setAckService(family.acknowledgements(this));
+        this.setRecycleStrategy(family.recycling(this, maxNumberOfMessagePerItem));
         this.setPmCacheAdapter(new PMCacheAdapter());
         this.init();
     }

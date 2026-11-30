@@ -17,7 +17,7 @@ import ripple.common.entity.IncrementalUpdateMessage;
 import ripple.common.entity.Item;
 import ripple.common.entity.UpdateMessage;
 
-import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 
@@ -41,18 +41,26 @@ public class LastWriteWinsResolver implements MessageBasedResolver {
 
     @Override
     public void merge(Item current, List<AbstractMessage> history) {
-        List<AbstractMessage> messages = new ArrayList<>(history);
-        messages.sort((one, other) -> (int) (other.getLastUpdate().getTime() - one.getLastUpdate().getTime()));
-        AbstractMessage wins = messages.get(0);
+        if (history.isEmpty()) {
+            return;
+        }
+        Comparator<AbstractMessage> byTimestamp = Comparator.comparing(AbstractMessage::getLastUpdate);
+        AbstractMessage wins = history.get(0);
+        for (AbstractMessage candidate : history) {
+            if (byTimestamp.compare(candidate, wins) > 0) {
+                wins = candidate;
+            }
+        }
         if (wins instanceof UpdateMessage) {
             current.setValue(((UpdateMessage) wins).getValue());
         } else if (wins instanceof DeleteMessage) {
             current.setValue(null);
         } else if (wins instanceof IncrementalUpdateMessage) {
-            Optional<AbstractMessage> baseMessage = messages.stream()
-                    .filter(m -> m.getUuid().equals(((IncrementalUpdateMessage) wins).getBaseMessageUuid())).findAny();
+            IncrementalUpdateMessage update = (IncrementalUpdateMessage) wins;
+            Optional<AbstractMessage> baseMessage = history.stream()
+                    .filter(m -> m.getUuid().equals(update.getBaseMessageUuid())).max(byTimestamp);
             if (baseMessage.isPresent()) {
-                current.setValue(this.mergeValue((IncrementalUpdateMessage) wins, baseMessage.get()));
+                current.setValue(this.mergeValue(update, baseMessage.get()));
             }
         }
     }
