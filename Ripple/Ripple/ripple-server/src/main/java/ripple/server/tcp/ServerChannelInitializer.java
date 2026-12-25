@@ -17,6 +17,7 @@ import ripple.common.tcp.MessageCodecRegistry;
 import ripple.common.tcp.MessageDecoder;
 import ripple.common.tcp.MessageEncoder;
 import ripple.common.tcp.WireProtocolFactory;
+import ripple.server.tcp.replication.ReplicationFactory;
 import ripple.common.tcp.MessageHandler;
 import ripple.common.tcp.MessageType;
 import ripple.common.tcp.handler.HeartbeatRequestHandler;
@@ -34,7 +35,6 @@ import ripple.server.tcp.handler.HeartbeatResponseHandler;
 import ripple.server.tcp.handler.IncrementalUpdateRequestHandler;
 import ripple.server.tcp.handler.PutRequestHandler;
 import ripple.server.tcp.handler.SubscribeRequestHandler;
-import ripple.server.tcp.handler.SyncRequestHandler;
 import ripple.server.tcp.handler.SyncResponseHandler;
 import ripple.server.tcp.handler.SystemInfoRequestHandler;
 import ripple.server.tcp.handler.UnsubscribeRequestHandler;
@@ -62,8 +62,15 @@ public class ServerChannelInitializer extends ChannelInitializer<SocketChannel> 
         ChannelPipeline pipeline = socketChannel.pipeline();
         MessageHandler messageHandler = new ServerMessageHandler(this.getNettyServer());
 
-        WireProtocolFactory.configured().install(pipeline, ServerChannelInitializer::registerCodecs);
-        pipeline.addLast(messageHandler);
+        ReplicationFactory replication = getNettyServer().getNode().getReplicationFactory();
+        WireProtocolFactory.configured().install(pipeline, (encoder, decoder) -> {
+            registerCodecs(encoder, decoder);
+            replication.registerBatchCodec(encoder, decoder);
+            ripple.server.tcp.delivery.DeliveryCodec.register(encoder, decoder);
+        });
+        pipeline.addLast(replication.createSender(), messageHandler);
+        replication.createReceiver(getNettyServer().getNode()).install(messageHandler);
+        getNettyServer().getNode().getDeliveryManager().install(messageHandler);
 
         messageHandler.registerHandler(MessageType.HEARTBEAT_REQUEST, new HeartbeatRequestHandler());
 
@@ -72,8 +79,6 @@ public class ServerChannelInitializer extends ChannelInitializer<SocketChannel> 
         messageHandler.registerHandler(MessageType.ACK_REQUEST, new AckRequestHandler(this.getNettyServer().getNode()));
 
         messageHandler.registerHandler(MessageType.ACK_RESPONSE, new AckResponseHandler(this.getNettyServer().getNode()));
-
-        messageHandler.registerHandler(MessageType.SYNC_REQUEST, new SyncRequestHandler(this.getNettyServer().getNode()));
 
         messageHandler.registerHandler(MessageType.SYNC_RESPONSE, new SyncResponseHandler(this.getNettyServer().getNode()));
 

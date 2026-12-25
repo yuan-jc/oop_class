@@ -1,0 +1,78 @@
+Ripple 2.4 交付工厂结构改进验证
+日期：2026-12-12。Maven 控制台时间为本机 +08:00，以下保留原始时间戳。
+优化前参考：a3bbb833b866c0377a4d90621e6cd90057452149。
+工作目录：%USERPROFILE%/orca/workspaces/Ripple-versions/ripple-2.4-delivery。
+开始状态：本地分支 2.4，HEAD 等于上述参考，git status --short 为空。
+范围：交付协议、复制确认接线、交付测试和中文说明；未修改存储实现或存储 UML。
+本轮只创建一个本地提交；提交号见交付报告或 git log -1 --format=%H。
+未推送、未开 PR、未移动 2.3 或其它分支。
+
+工具：Microsoft OpenJDK 21.0.7，Apache Maven 3.9.11，Windows amd64。
+Maven 不在 PATH，沿用已有临时工具：
+%USERPROFILE%/AppData/Local/Temp/ripple-maven-3.9.11/apache-maven-3.9.11/bin/mvn.cmd
+以下 mvn 均表示上述绝对路径；从本工作树根目录运行。
+
+定向回归：
+mvn -B -pl ripple-server -am -Dtest=DeliveryProtocolTest,ReplicationProtocolTest -Dsurefire.failIfNoSpecifiedTests=false test
+BUILD SUCCESS，21 项，失败 0，错误 0，跳过 0。
+2026-12-12T16:05:07+08:00，总耗时 7.095 秒。
+此后增加边界断言并将基础设施公共操作设为 final；最终源码由以下全量命令覆盖。
+
+最终全量测试：mvn -B test
+BUILD SUCCESS，2026-12-12T16:07:28+08:00，总耗时 18.002 秒。
+ripple-common：27 项；ripple-server：30 项；ripple-client：15 项。
+合计 72 项，失败 0，错误 0，跳过 0。
+
+最终全量打包：mvn -B package
+BUILD SUCCESS，2026-12-12T16:09:56+08:00，总耗时 39.134 秒。
+再次执行 72 项测试，失败 0，错误 0，跳过 0。
+DeliveryProtocolTest：15 项；ReplicationProtocolTest：6 项。
+构件均存在：
+ripple-common/target/ripple-common.jar
+ripple-server/target/ripple-server.jar
+ripple-server/target/ripple-server-publish.tar.gz
+ripple-client/target/ripple-client.jar
+ripple-client/target/ripple-client-publish.tar.gz
+
+优化前测试数为原验证记录中的 68 项；本轮新增 4 个测试方法，扩展到 72 项。
+新增证据：
+1. registeredExtensionUsesFactoryProductsThroughManagerCodecAndAck：
+   注册第四协议 application-ordered（仅测试用 ID 37），逐目标配置选择其工厂，
+   计数型流划分确实用于发送，接收替身确实由安装的管理器调用，
+   实际 ReplicationSender.Attempt 持有工厂返回的同一确认对象，
+   自定义 Codec 往返后由原 SYNC 持久化路径应用，成功 ACK 放行后继。
+   同应用不同键共享队首，不同应用可独立发送；未注册管理器明确拒绝 ID 37。
+2. registryRejectsAmbiguousNamesIdsAndUnknownWireValues：
+   默认 ID 固定为 0/1/2；重复名、重复 ID、越界 ID、未知解码 ID、
+   未注册编码 ID、名称/ID 错配均被拒绝。
+3. allRegisteredFamiliesPreserveWireIdsAndMatchingReceiverValidation：
+   三种模式信封均正确编码/解码，匹配接收产品成功，另两种产品拒绝错配。
+4. trackedRecoveryIsPolymorphicAndNeverReconstructsSequencedStreams：
+   三模式分别验证缺失状态和已有 pending 状态，无序允许重新提交，
+   连续序列产品只使用内存序列并报告缺失，不重建顺序。
+
+保留原有 11 个交付测试及全部其它模块测试，覆盖旧线格式、single/batch、
+配置优先级、逐节点覆盖、目标独立、同键/跨键、失败阻塞、乱序、
+重试、丢 ACK 重复、替换连接、容量边界和接收执行器。
+原 ReplicationProtocolTest 中的 injected per-entry write failure 堆栈是预期故障注入；
+以 Surefire 的 failure/error 数和 Maven 最终结果为准。
+
+原始控制台记录（被仓库现有 *.log 忽略规则排除，不提交）：
+delivery-refactor-targeted.log
+delivery-refactor-test.log
+delivery-refactor-package.log
+Surefire 明细：各模块 target/surefire-reports（构建产物，不提交）。
+git diff --check：通过；未修改其它模块源码。
+
+结构复核：DeliverySender、DeliveryReceiver、DeliveryManager 原 12 处模式字符串判断归零；
+具体工厂显式创建发送/接收成套产品，有序两族共用序列实现并注入不同流划分；
+接收分派按注册 ID，接收器无反向 select，复制发送器无直接 new DeliveryConfirmation。
+分支统计口径、真实类名矩阵和前后 Mermaid UML 见 DeliveryFactoryRefactoring.zh-cn.md。
+
+限制：保留原直接 fanout、4096 资源上限、单来源会话内排序及内存状态生命周期；
+没有累计 ACK、有序合批、跨重启持久化或配置/拓扑热切换。
+未做真实多机网络分区、进程恢复或性能基准；构建耗时不是性能改进证据。
+
+完整文档路径：
+%USERPROFILE%/orca/workspaces/Ripple-versions/ripple-2.4-delivery/documents/DeliveryFactoryRefactoring.zh-cn.md
+%USERPROFILE%/orca/workspaces/Ripple-versions/ripple-2.4-delivery/documents/DeliveryFactoryRefactoring.validation.txt

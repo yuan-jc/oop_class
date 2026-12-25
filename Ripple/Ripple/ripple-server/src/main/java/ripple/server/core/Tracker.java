@@ -62,12 +62,13 @@ public class Tracker {
         List<Ack> ackList = this.getNode().getStorage().getAckService().getAllAcks();
         for (Ack ack : ackList) {
             AbstractMessage message = this.getNode().getStorage().getMessageService().getMessageByUuid(ack.getMessageUuid());
-            map.put(message.getUuid(), message);
+            if (message != null) map.put(message.getUuid(), message);
         }
         return map;
     }
 
     public void retry() {
+        getNode().getDeliveryManager().retry();
         Set<UUID> keys = this.getPendingMessages().keySet();
         for (UUID uuid : keys) {
             this.retrySending(uuid);
@@ -78,16 +79,16 @@ public class Tracker {
         try {
             Set<Integer> nodeList = this.getNodesToRetry(messageUuid);
             AbstractMessage message = this.getPendingMessages().get(messageUuid);
+            if (nodeList == null || message == null) return;
             for (Integer id : nodeList) {
                 NodeMetadata metadata = this.getNode().findServerById(id);
+                if (metadata == null) continue;
                 LOGGER.info("[Tracker] Retry sync {} with server {}:{}.", message.getType(), metadata.getAddress(), metadata.getPort());
                 Channel channel = this.getNode().getApiServer().findChannel(metadata.getAddress(), metadata.getPort());
                 if (channel == null) {
                     LOGGER.info("[Tracker] Node-{} ({}:{}) is unreachable, skipping.", metadata.getId(), metadata.getAddress(), metadata.getPort());
                 } else {
-                    Api.sync(channel, message);
-                    LOGGER.info("[Tracker] Record ACK of message {} from server {} to server {}.", message.getUuid(), metadata.getId(), message.getLastUpdateServerId());
-                    this.recordAck(message.getUuid(), message.getLastUpdateServerId(), metadata.getId());
+                    getNode().getDeliveryManager().trackerRetry(message, metadata.getId());
                 }
             }
         } catch (Exception exception) {
@@ -115,12 +116,13 @@ public class Tracker {
             // Update local progress
             LOGGER.info("[Tracker] Update local ACK progress of message {} from server {}.", messageUuid, nodeId);
             this.getNode().getStorage().getAckService().recordAck(messageUuid, nodeId);
-        } else {
+        } else if (sourceId != getNode().getId()) {
             // Transfer ACK to the original sender
             LOGGER.info("[Tracker] Resend ACK of message {} from server {} to message source {}.", messageUuid, nodeId, sourceId);
             NodeMetadata metadata = this.getNode().findServerById(sourceId);
+            if (metadata == null) return;
             Channel channel = this.getNode().getApiServer().findChannel(metadata.getAddress(), metadata.getPort());
-            Api.ack(channel, messageUuid, sourceId, nodeId);
+            if (channel != null) Api.ack(channel, messageUuid, sourceId, nodeId);
         }
     }
 
@@ -129,6 +131,7 @@ public class Tracker {
             return null;
         }
         Ack ack = this.getNode().getStorage().getAckService().getAck(messageUuid);
+        if (ack == null) return null;
 
         Set<Integer> ret = new HashSet<>();
         for (Integer id : ack.getNodeList()) {

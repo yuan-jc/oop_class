@@ -61,9 +61,14 @@ public final class MessageCodecRegistry {
     }
 
     public static void registerCommon(MessageEncoder encoder, MessageDecoder decoder) {
+        registerCommon(encoder, decoder, new DeflateValueCodec());
+    }
+
+    /** Register the common codecs with an injected value-compression strategy. */
+    public static void registerCommon(MessageEncoder encoder, MessageDecoder decoder, ValueCodec valueCodec) {
         register(encoder, decoder, MessageType.HEARTBEAT_REQUEST, new HeartbeatRequestEncoder(), new HeartbeatRequestDecoder());
         register(encoder, decoder, MessageType.HEARTBEAT_RESPONSE, new HeartbeatResponseEncoder(), new HeartbeatResponseDecoder());
-        register(encoder, decoder, MessageType.SYNC_REQUEST, new SyncRequestEncoder(), new SyncRequestDecoder());
+        register(encoder, decoder, MessageType.SYNC_REQUEST, new SyncRequestEncoder(valueCodec), new SyncRequestDecoder(valueCodec));
         register(encoder, decoder, MessageType.SYNC_RESPONSE, new SyncResponseEncoder(), new SyncResponseDecoder());
         register(encoder, decoder, MessageType.GET_REQUEST, new GetRequestEncoder(), new GetRequestDecoder());
         register(encoder, decoder, MessageType.GET_RESPONSE, new GetResponseEncoder(), new GetResponseDecoder());

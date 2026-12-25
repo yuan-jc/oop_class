@@ -1,0 +1,24 @@
+Ripple 2.3 measurement output excerpts
+2026-12-04 | 21faa9ea5fcff2ee92291effc676c8d33e6bd27d
+Windows 11 amd64 | Microsoft OpenJDK 21.0.7 | Apache Maven 3.9.11
+Scope and measurement method: BatchReplication.zh-cn.md
+
+> mvn -B -pl ripple-server -am -Dtest=ReplicationProtocolTest -Dsurefire.failIfNoSpecifiedTests=false test
+REPLICATION Packed+compact: 2-update wall-clock local flush 54.186 ms (local event-loop polling)
+REPLICATION v0: 32 updates, request single=4214 batch=3936, response single=1472 batch=1472, total single=5686 batch=5408 bytes, scheduled flush=10 ms
+REPLICATION Packed+compact: 32 updates, request single=2358 batch=2111, response single=672 batch=672, total single=3030 batch=2783 bytes, scheduled flush=10 ms
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+
+> mvn -B -pl ripple-common -Dtest=WireProtocolFactoryTest test
+WIRE v0 bytes=69 hex=000000410a0000002430303131323233332d343435352d363637372d383839392d616162626363646465656666000000036c6162000000057468656d65000000046461726b decoded=lab/theme=dark
+WIRE Packed bytes=44 hex=00a0002800112233445566778899aabbccddeeff000000036c6162000000057468656d65000000046461726b decoded=lab/theme=dark
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+
+> mvn -B -pl ripple-common -Dtest=CompactWireTest test
+WIRE_RESULT,little_prince,103613,1024,102,111161,59617,51544,515900,337400
+WIRE_RESULT,little_prince,103613,10240,11,104427,44138,60289,466300,297900
+WIRE_RESULT,little_prince,103613,102400,2,103761,40460,63301,465500,288700
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS

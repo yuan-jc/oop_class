@@ -1,0 +1,108 @@
+@startuml slide-line-factory
+title 修改后：线格式与工厂产品族
+
+skinparam defaultFontName "Microsoft YaHei"
+skinparam shadowing false
+skinparam packageStyle rectangle
+skinparam classAttributeIconSize 0
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #555555
+  ArrowColor #555555
+}
+hide empty members
+left to right direction
+
+package "ripple.common.tcp" {
+  class Message
+  class SyncRequest
+  interface Encoder #FFE699 {
+    + encode(message, byteBuf)
+    + encodePacked(message, byteBuf, allowCompression) : boolean
+  }
+  interface Decoder #FFE699 {
+    + decode(byteBuf, messageType) : Message
+    + decodePacked(byteBuf, messageType, compressed) : Message
+  }
+  class MessageEncoder #FFE699 {
+    - packedFrame : boolean
+    - allowCompression : boolean
+    + registerEncoder(type, encoder)
+  }
+  class MessageDecoder #FFE699 {
+    - packedFrame : boolean
+    - allowCompression : boolean
+    + registerDecoder(type, decoder)
+  }
+  class SyncRequestEncoder #FFE699
+  class SyncRequestDecoder #FFE699
+  class TypeHelper <<utility>> #FFE699 {
+    + {static} writeUuid(value, byteBuf)
+    + {static} readUuid(byteBuf) : UUID
+    + {static} isCompactWire() : boolean
+  }
+  class PackedFrame #BDD7EE {
+    + HEADER_BYTES = 4
+    + COMPRESSED_MASK
+  }
+  class PackedFrameDecoder #BDD7EE
+  abstract class WireProtocolFactory #E7E6E6 {
+    + {static} configured() : WireProtocolFactory
+    + install(pipeline, register)
+  }
+  class LegacyProtocolFactory #E7E6E6
+  class PackedProtocolFactory #E7E6E6
+  class MessageCodecRegistry #E7E6E6 {
+    + {static} registerCommon(encoder, decoder)
+  }
+}
+
+package "ripple.server.tcp" {
+  class ServerChannelInitializer #FFE699
+}
+
+package "ripple.client.core.tcp" {
+  class ClientChannelInitializer #FFE699
+}
+
+Message <|-- SyncRequest
+MessageEncoder "1" *-- "0..*" Encoder : encoders
+MessageDecoder "1" *-- "0..*" Decoder : decoders
+SyncRequestEncoder ..|> Encoder
+SyncRequestDecoder ..|> Decoder
+SyncRequestEncoder ..> TypeHelper
+SyncRequestDecoder ..> TypeHelper
+MessageEncoder ..> PackedFrame : 4B 头
+MessageDecoder ..> PackedFrame
+PackedFrameDecoder ..> PackedFrame
+LegacyProtocolFactory --|> WireProtocolFactory
+PackedProtocolFactory --|> WireProtocolFactory
+WireProtocolFactory ..> MessageEncoder : 创建
+WireProtocolFactory ..> MessageDecoder : 创建
+PackedProtocolFactory ..> PackedFrameDecoder : 安装
+ServerChannelInitializer ..> WireProtocolFactory : 安装线格式
+ServerChannelInitializer ..> MessageCodecRegistry : 注册公共 codec
+ClientChannelInitializer ..> WireProtocolFactory : 安装线格式
+ClientChannelInitializer ..> MessageCodecRegistry : 注册公共 codec
+
+note right of PackedFrame
+  4B 共享头：
+  6b 保留 | 1b 压缩位 | 5b 类型 | 20b 正文长度
+  原来为 4B 长度 + 1B 类型
+end note
+
+note bottom of TypeHelper
+  compact：UUID 16B、操作码 1B；
+  与 packedFrame 协同启用。
+end note
+
+note bottom of WireProtocolFactory
+  工厂根据配置选择普通帧或打包帧；
+  Message 对象与业务代码不感知具体线格式。
+end note
+
+legend bottom
+  黄框 = 修改后涉及的已有类；蓝框 = 新增 packedFrame/帧压缩类；
+  灰框 = 工厂/注册表；白框 = 上下文类。
+endlegend
+@enduml

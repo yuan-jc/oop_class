@@ -1,0 +1,162 @@
+@startuml class-final
+title 终版（2.4）消息传输类图（不含批量复制）
+
+skinparam defaultFontName "Microsoft YaHei"
+skinparam shadowing false
+skinparam packageStyle rectangle
+skinparam classAttributeIconSize 0
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #555555
+  ArrowColor #555555
+}
+hide empty members
+left to right direction
+
+package "ripple.common.tcp" {
+  class Message {
+    - type : MessageType
+    - uuid : UUID
+  }
+  class SyncRequest
+  class SyncResponse
+  class PutRequest
+  class PutResponse
+  class DispatchRequest
+  class DispatchResponse
+
+  interface Encoder #FFE699 {
+    + encode(message : Message, byteBuf : ByteBuf)
+    + encodePacked(message : Message, byteBuf : ByteBuf, allowCompression : boolean) : boolean
+  }
+  interface Decoder #FFE699 {
+    + decode(byteBuf : ByteBuf, messageType : MessageType) : Message
+    + decodePacked(byteBuf : ByteBuf, messageType : MessageType, compressed : boolean) : Message
+  }
+  interface Handler {
+    + handle(ctx : ChannelHandlerContext, message : Message) : Message
+  }
+  class MessageEncoder #FFE699 {
+    - encoders : Map<MessageType, Encoder>
+    - packedFrame : boolean
+    - allowCompression : boolean
+    + registerEncoder(type : MessageType, encoder : Encoder)
+  }
+  class MessageDecoder #FFE699 {
+    - decoders : Map<MessageType, Decoder>
+    - packedFrame : boolean
+    - allowCompression : boolean
+    + registerDecoder(type : MessageType, decoder : Decoder)
+  }
+  class MessageHandler {
+    - handlers : Map<MessageType, Handler>
+    + registerHandler(type : MessageType, handler : Handler)
+  }
+  class SyncRequestEncoder #FFE699
+  class SyncRequestDecoder #FFE699
+  class DispatchRequestEncoder
+  class DispatchRequestDecoder
+
+  class PayloadCodec #C6E0B4 {
+    + {static} write(value : String, buffer : ByteBuf, allowCompression : boolean) : boolean
+    + {static} readCompressed(buffer : ByteBuf) : String
+  }
+  class PackedFrame #BDD7EE {
+    + {static} compressionEnabled() : boolean
+  }
+  class PackedFrameDecoder #BDD7EE
+
+  abstract class WireProtocolFactory #E7E6E6 {
+    + {static} configured() : WireProtocolFactory
+    + install(pipeline : ChannelPipeline, register : BiConsumer)
+  }
+  class LegacyProtocolFactory #E7E6E6
+  class PackedProtocolFactory #E7E6E6
+  class MessageCodecRegistry #E7E6E6 {
+    + {static} registerCommon(encoder : MessageEncoder, decoder : MessageDecoder)
+  }
+}
+
+package "ripple.common.helper" {
+  class TypeHelper <<utility>> #FFE699 {
+    + {static} readUuid(byteBuf : ByteBuf) : UUID
+    + {static} writeUuid(value : UUID, byteBuf : ByteBuf)
+    + {static} isCompactWire() : boolean
+  }
+}
+
+package "ripple.server.tcp" {
+  class ServerChannelInitializer #FFE699
+  class ServerMessageHandler
+}
+
+package "ripple.client.core.tcp" {
+  class ClientChannelInitializer #FFE699
+  class ClientMessageHandler
+}
+
+' ---------- Message hierarchy ----------
+Message <|-- SyncRequest
+Message <|-- SyncResponse
+Message <|-- PutRequest
+Message <|-- PutResponse
+Message <|-- DispatchRequest
+Message <|-- DispatchResponse
+
+' ---------- Codec/handler registries ----------
+MessageEncoder "1" *-- "0..*" Encoder : encoders
+MessageDecoder "1" *-- "0..*" Decoder : decoders
+MessageHandler "1" *-- "0..*" Handler : handlers
+MessageEncoder ..> Message : 编码
+MessageDecoder ..> Message : 解码
+MessageHandler ..> Message : 分发
+
+SyncRequestEncoder ..|> Encoder
+SyncRequestDecoder ..|> Decoder
+DispatchRequestEncoder ..|> Encoder
+DispatchRequestDecoder ..|> Decoder
+SyncRequestEncoder ..> TypeHelper
+SyncRequestDecoder ..> TypeHelper
+DispatchRequestEncoder ..> TypeHelper
+DispatchRequestDecoder ..> TypeHelper
+SyncRequestEncoder ..> PayloadCodec
+SyncRequestDecoder ..> PayloadCodec
+
+MessageEncoder ..> PackedFrame : 帧头/压缩位
+MessageDecoder ..> PackedFrame : 帧头/压缩位
+PackedFrameDecoder ..> PackedFrame
+
+WireProtocolFactory ..> MessageEncoder : 创建
+WireProtocolFactory ..> MessageDecoder : 创建
+LegacyProtocolFactory --|> WireProtocolFactory
+PackedProtocolFactory --|> WireProtocolFactory
+PackedProtocolFactory ..> PackedFrameDecoder : 安装
+
+MessageCodecRegistry ..> MessageEncoder : 注册
+MessageCodecRegistry ..> MessageDecoder : 注册
+
+' ---------- Pipeline setup ----------
+ServerChannelInitializer ..> WireProtocolFactory : 安装线格式
+ServerChannelInitializer ..> MessageCodecRegistry : 注册公共 codec
+ServerChannelInitializer ..> ServerMessageHandler : 创建
+ClientChannelInitializer ..> WireProtocolFactory : 安装线格式
+ClientChannelInitializer ..> MessageCodecRegistry : 注册公共 codec
+ClientChannelInitializer ..> ClientMessageHandler : 创建
+ServerMessageHandler --|> MessageHandler
+ClientMessageHandler --|> MessageHandler
+
+note bottom of Message
+  MessageType 的完整枚举、全部 26 种消息及其它请求/响应编解码器未展开；
+  批量复制、交付协议、Node/复制调度、UI/存储等不在本图范围。
+  本图只画带宽优化涉及的编解码、线格式和 pipeline 入口。
+end note
+
+legend bottom
+  黄框 = V0 中已存在、终版中被带宽优化修改的类（compact / 正文压缩 / packedFrame 相关改动）。
+  绿框 = 终版新增的正文压缩类：PayloadCodec。
+  蓝框 = 终版新增的 packedFrame/帧压缩类：PackedFrame、PackedFrameDecoder。
+  灰框 = 2.3/2.4 线格式管线重构引入的类（WireProtocolFactory、LegacyProtocolFactory、PackedProtocolFactory、MessageCodecRegistry），不属于带宽优化核心着色。
+  白框 = 未修改的上下文类；批量复制与交付相关类已按要求省略。
+endlegend
+@enduml
+

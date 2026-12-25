@@ -41,14 +41,16 @@ import ripple.common.tcp.message.Result;
 import ripple.server.core.dispatcher.ClientDispatcher;
 import ripple.server.core.dispatcher.EqualDivisionClientDispatcher;
 import ripple.server.core.overlay.Overlay;
-import ripple.server.helper.Api;
 import ripple.server.tcp.NettyServer;
+import ripple.server.tcp.delivery.DeliveryManager;
+import ripple.server.tcp.replication.ReplicationFactory;
 import ripple.server.ui.AddConfigServlet;
 import ripple.server.ui.ClientClusterServlet;
 import ripple.server.ui.Endpoint;
 import ripple.server.ui.GetConfigServlet;
 import ripple.server.ui.GetSubscriptionServlet;
 import ripple.server.ui.HomeServlet;
+import ripple.server.ui.PageGenerator;
 import ripple.server.ui.IncrementalUpdateServlet;
 import ripple.server.ui.ModifyConfigServlet;
 import ripple.server.ui.RemoveConfigServlet;
@@ -56,7 +58,6 @@ import ripple.server.ui.ServerClusterServlet;
 import ripple.server.ui.StyleServlet;
 
 import javax.servlet.Servlet;
-import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashSet;
@@ -64,7 +65,6 @@ import java.util.List;
 import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -88,6 +88,18 @@ public class Node {
     private Set<ClientMetadata> connectedClients;
 
     private Tracker tracker;
+    private final ReplicationFactory replicationFactory = ReplicationFactory.configured();
+    private final DeliveryManager deliveryManager = new DeliveryManager(this);
+    public DeliveryManager getDeliveryManager() { return deliveryManager; }
+
+    public ReplicationFactory getReplicationFactory() {
+        return replicationFactory;
+    }
+
+    /** Overlay submission; Tracker retries use the same node-lifetime delivery queues. */
+    void replicate(AbstractMessage message, int peerId) {
+        deliveryManager.submit(message, peerId);
+    }
     private HealthManager healthManager;
     private ClientListCache clientListCache;
     private ClientDispatcher clientDispatcher;
@@ -322,6 +334,8 @@ public class Node {
 
     public void registerHandlers(ServletContextHandler servletContextHandler) {
         // UI
+        this.registerServlet(servletContextHandler, new ripple.common.config.DemoSettingsServlet("server",
+                (title, content) -> PageGenerator.buildPage("Ripple - " + title, title, content, this.getStringTable())), "/Runtime");
         this.registerServlet(servletContextHandler, new HomeServlet(this), Endpoint.UI_HOME);
         this.registerServlet(servletContextHandler, new StyleServlet(this), Endpoint.UI_STYLE);
         this.registerServlet(servletContextHandler, new GetConfigServlet(this), Endpoint.UI_GET_CONFIG);
@@ -382,7 +396,16 @@ public class Node {
         return (result == Result.SUCCESS);
     }
 
-    public Result propagateMessage(final AbstractMessage message) {
+    public synchronized Result propagateMessage(final AbstractMessage message) {
+        return propagate(message, true);
+    }
+
+    public synchronized Result propagateDeliveryMessage(final AbstractMessage message) {
+        return propagate(message, false);
+    }
+
+    private Result propagate(final AbstractMessage message, boolean forward) {
+        if (!deliveryManager.hasCapacity() && !getStorage().getMessageService().exist(message.getUuid())) return Result.STORAGE_FAILURE;
         Result result = MessagePersistence.store(this.getStorage(), message);
         if (result != Result.SUCCESS) {
             if (result == Result.STORAGE_FAILURE) {
@@ -395,6 +418,7 @@ public class Node {
         if (message.getLastUpdateServerId() == this.getId()) {
             this.getTracker().initProgress(message);
         }
+        deliveryManager.submitOrderedTargets(message);
 
         // Notify clients
         this.doNotifyClients(message);
@@ -403,20 +427,9 @@ public class Node {
         final int fromId = message.getFromId();
         final int currentId = this.getId();
 
-        // this.doSyncWithServer(message, sourceId, currentId);
-
-        this.getExecutorService().submit(new Callable<Void>() {
-            @Override
-            public Void call() throws Exception {
-                try {
-                    doSyncWithServer(message, sourceId, fromId, currentId);
-                    return null;
-                } catch (Exception exception) {
-                    exception.printStackTrace();
-                    return null;
-                }
-            }
-        });
+        // Commit-order sorting point: enqueue every target before another update can commit.
+        // Socket writes remain asynchronous; no ACK or network wait occurs under this lock.
+        if (forward && !deliveryManager.direct(message)) doSyncWithServer(message, sourceId, fromId, currentId);
 
         return Result.SUCCESS;
     }
@@ -441,28 +454,27 @@ public class Node {
     }
 
     private void doSyncWithServer(AbstractMessage message, int sourceId, int fromId, int currentId) {
+        if (getOverlay() == null) return;
         NodeMetadata source = this.findServerById(sourceId);
         NodeMetadata from = this.findServerById(fromId);
         NodeMetadata current = this.findServerById(currentId);
         List<NodeMetadata> initialList = this.getOverlay().calculateNodesToSync(message, source, from, current);
         Queue<NodeMetadata> sendQueue = new LinkedBlockingDeque<>(initialList);
+        Set<Integer> visited = new HashSet<>();
 
         // Sync to servers following the overlay
         while (!sendQueue.isEmpty()) {
             // Fault tolerant
             NodeMetadata nodeMetadata = sendQueue.poll();
+            if (!visited.add(nodeMetadata.getId()) || nodeMetadata.getId() == getId()) continue;
+            // Register offline edges too, before any later local commit is allowed to enqueue.
+            replicate(message, nodeMetadata.getId());
             if (this.getHealthManager().isAlive(nodeMetadata)) {
                 LOGGER.info("[Node-{}] Sync {} with server {}:{}.", this.getId(), message.getType(), nodeMetadata.getAddress(), nodeMetadata.getPort());
-                Channel channel = this.getApiServer().findChannel(nodeMetadata.getAddress(), nodeMetadata.getPort());
+                Channel channel = this.getApiServer() == null ? null : this.getApiServer().findChannel(nodeMetadata.getAddress(), nodeMetadata.getPort());
                 if (channel == null) {
                     LOGGER.info("[Node-{}] Node-{} ({}:{}) is unreachable, skipping."
                             , this.getId(), nodeMetadata.getId(), nodeMetadata.getAddress(), nodeMetadata.getPort());
-                } else {
-                    // Replace fromId
-                    message.setFromId(this.getId());
-                    Api.sync(channel, message);
-                    LOGGER.info("[Node-{}] Record ACK of message {} from server {}.", this.getId(), message.getUuid(), nodeMetadata.getId());
-                    this.getTracker().recordAck(message.getUuid(), message.getLastUpdateServerId(), nodeMetadata.getId());
                 }
             } else {
                 LOGGER.info("[Node-{}] Server {}:{} (id = {}) is unreachable, attempting to send to its children."
@@ -493,6 +505,7 @@ public class Node {
             this.setUiServer(new Server());
             ServerConnector serverConnector = new ServerConnector(this.getUiServer());
             serverConnector.setPort(this.getUiPort());
+            if (ripple.common.config.DemoSettings.enabled()) serverConnector.setHost("127.0.0.1");
             this.getUiServer().setConnectors(new Connector[]{serverConnector});
             ServletContextHandler servletContextHandler = new ServletContextHandler();
             this.registerHandlers(servletContextHandler);

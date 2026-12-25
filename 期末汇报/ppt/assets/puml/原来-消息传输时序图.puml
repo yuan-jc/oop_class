@@ -1,0 +1,73 @@
+@startuml original-sequence
+title 原来：消息传输时序图（单发布者、单订阅者、server-1 → server-2）
+
+autonumber
+skinparam defaultFontName "Microsoft YaHei"
+skinparam shadowing false
+skinparam sequence {
+  ArrowColor #555555
+  LifeLineBorderColor #777777
+  ParticipantBorderColor #555555
+}
+
+participant "Publisher : RippleClient" as Pub
+participant "PutRequestHandler\n(server-1)" as Put
+participant "Node\n(server-1)" as Node #FFE699
+participant "EqualDivisionClientDispatcher\n(server-1)" as Disp
+participant "Api\n(server-1)" as Api #FFE699
+participant "Executor\n(server-1)" as Ex
+participant "SyncRequestHandler\n(server-2)" as Peer #FFE699
+participant "Subscriber : RippleClient" as Sub
+
+note over Pub, Sub
+  原来线格式：4 B 长度 + 1 B 类型；UUID 为 40 B 文本；
+  操作码为字符串；没有紧凑编码、正文压缩和批量同步帧。
+end note
+
+Pub ->> Put : PUT_REQUEST(app, key, value, uuid)
+activate Put
+Put -> Node : put(app, key, value)
+activate Node
+Node -> Node : propagateMessage(UpdateMessage)
+Node -> Node : applyMessageToStorage()
+Node -> Disp : doNotifyClients(message)
+activate Disp
+Disp -> Api : sync() / dispatch()
+Api ->> Sub : SYNC_REQUEST / DISPATCH_REQUEST
+Disp -->> Node : returned
+Node ->> Ex : submit(doSyncWithServer)
+Node -->> Put : Result
+Put -->> Pub : PUT_RESPONSE(success)
+deactivate Put
+deactivate Node
+
+Ex ->> Node : doSyncWithServer(message)
+activate Node
+Node -> Api : Api.sync(channel, message)
+Api ->> Peer : SYNC_REQUEST(message)
+activate Peer
+Peer -> Peer : SyncRequestHandler.handle()\napplyMessageToStorage()
+Peer -->> Api : SYNC_RESPONSE
+deactivate Peer
+Node -->> Ex : returned
+deactivate Node
+
+Sub -->> Api : SYNC_RESPONSE / DISPATCH_RESPONSE
+deactivate Disp
+
+note over Sub, Api
+  单订阅者时由 EqualDivisionClientDispatcher 直接发 SYNC_REQUEST；
+  订阅组较大时改用 DISPATCH_REQUEST，接收客户端按 clientListSignature
+  拉取客户端列表并转发给组内其他客户端。
+end note
+
+note over Peer
+  每个 peer 独立发送一条 SYNC_REQUEST；
+  不合并多条消息，不做批量确认。
+end note
+
+legend bottom
+  黄框 = 修改后涉及的已有类；白框 = 上下文类。
+  本页展示原来的发送路径与线格式；修改后的压缩、帧格式与批量复制见后续页。
+endlegend
+@enduml

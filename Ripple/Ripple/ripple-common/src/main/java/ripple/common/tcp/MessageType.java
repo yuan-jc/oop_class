@@ -37,7 +37,9 @@ public enum MessageType {
     GET_CLIENT_LIST_REQUEST((byte) 20),
     GET_CLIENT_LIST_RESPONSE((byte) 21),
     SYSTEM_INFO_REQUEST((byte) 22),
-    SYSTEM_INFO_RESPONSE((byte) 23);
+    SYSTEM_INFO_RESPONSE((byte) 23),
+    SYNC_BATCH_REQUEST((byte) 24),
+    DELIVERY_REQUEST((byte) 25);
 
     private byte value;
 

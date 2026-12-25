@@ -26,6 +26,7 @@ public final class PageGenerator {
         stringBuilder.append("            <div class=\"sidebar-sticky\">\n");
         stringBuilder.append("                <ul class=\"nav flex-column mb-2\">\n");
         PageHelper.buildSidebarItem(stringBuilder, stringTable.home(), Endpoint.UI_HOME, "home", currentFunction);
+        if (ripple.common.config.DemoSettings.enabled()) PageHelper.buildSidebarItem(stringBuilder, "运行配置", "/Runtime", "settings", currentFunction);
         stringBuilder.append("                </ul>\n");
         PageHelper.buildSidebarTitle(stringBuilder, stringTable.configManagement());
         stringBuilder.append("                <ul class=\"nav flex-column mb-2\">\n");

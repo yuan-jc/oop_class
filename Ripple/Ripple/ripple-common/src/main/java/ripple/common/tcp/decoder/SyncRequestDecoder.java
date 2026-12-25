@@ -14,9 +14,10 @@ import io.netty.buffer.ByteBuf;
 import ripple.common.entity.Constants;
 import ripple.common.helper.TypeHelper;
 import ripple.common.tcp.Decoder;
+import ripple.common.tcp.DeflateValueCodec;
 import ripple.common.tcp.Message;
 import ripple.common.tcp.MessageType;
-import ripple.common.tcp.PayloadCodec;
+import ripple.common.tcp.ValueCodec;
 import ripple.common.tcp.message.SyncRequest;
 
 import java.util.Date;
@@ -25,6 +26,17 @@ import java.util.Date;
  * @author Zhen Tang
  */
 public class SyncRequestDecoder implements Decoder {
+    private final ValueCodec valueCodec;
+
+    public SyncRequestDecoder() {
+        this(new DeflateValueCodec());
+    }
+
+    public SyncRequestDecoder(ValueCodec valueCodec) {
+        if (valueCodec == null) throw new NullPointerException("valueCodec");
+        this.valueCodec = valueCodec;
+    }
+
     @Override
     public Message decode(ByteBuf byteBuf, MessageType messageType) {
         return decodePacked(byteBuf, messageType, false);
@@ -32,6 +44,12 @@ public class SyncRequestDecoder implements Decoder {
 
     @Override
     public Message decodePacked(ByteBuf byteBuf, MessageType messageType, boolean compressed) {
+        SyncRequest syncRequest = decodeBody(byteBuf, compressed);
+        syncRequest.setFromId(byteBuf.readInt());
+        return syncRequest;
+    }
+
+    public SyncRequest decodeBody(ByteBuf byteBuf, boolean compressed) {
         SyncRequest syncRequest = new SyncRequest();
         syncRequest.setUuid(TypeHelper.readUuid(byteBuf));
         syncRequest.setMessageUuid(TypeHelper.readUuid(byteBuf));
@@ -43,7 +61,7 @@ public class SyncRequestDecoder implements Decoder {
             throw new IllegalArgumentException("Only ordinary SYNC updates can be compressed");
         }
         if (syncRequest.getOperationType().equals(Constants.MESSAGE_TYPE_UPDATE)) {
-            syncRequest.setValue(compressed ? PayloadCodec.readCompressed(byteBuf) : TypeHelper.readString(byteBuf));
+            syncRequest.setValue(compressed ? valueCodec.readCompressed(byteBuf) : TypeHelper.readString(byteBuf));
         } else if (syncRequest.getOperationType().equals(Constants.MESSAGE_TYPE_INCREMENTAL_UPDATE)) {
             syncRequest.setBaseMessageUuid(TypeHelper.readUuid(byteBuf));
             syncRequest.setAtomicOperation(TypeHelper.readString(byteBuf));
@@ -51,7 +69,6 @@ public class SyncRequestDecoder implements Decoder {
         }
         syncRequest.setLastUpdate(new Date(byteBuf.readLong()));
         syncRequest.setLastUpdateServerId(byteBuf.readInt());
-        syncRequest.setFromId(byteBuf.readInt());
         return syncRequest;
     }
 

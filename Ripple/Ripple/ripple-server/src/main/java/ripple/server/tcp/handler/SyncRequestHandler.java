@@ -11,7 +11,6 @@
 package ripple.server.tcp.handler;
 
 import io.netty.channel.ChannelHandlerContext;
-import io.netty.channel.socket.nio.NioSocketChannel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ripple.common.entity.AbstractMessage;
@@ -26,7 +25,7 @@ import ripple.common.tcp.message.SyncRequest;
 import ripple.common.tcp.message.SyncResponse;
 import ripple.server.core.Node;
 
-import java.net.InetSocketAddress;
+import java.net.SocketAddress;
 import java.text.SimpleDateFormat;
 
 /**
@@ -52,37 +51,34 @@ public class SyncRequestHandler implements Handler {
     @Override
     public Message handle(ChannelHandlerContext channelHandlerContext, Message message) {
         SyncRequest syncRequest = (SyncRequest) message;
-        InetSocketAddress localAddress = ((NioSocketChannel) channelHandlerContext.channel()).localAddress();
-        InetSocketAddress remoteAddress = ((NioSocketChannel) channelHandlerContext.channel()).remoteAddress();
+        SocketAddress localAddress = channelHandlerContext.channel().localAddress();
+        SocketAddress remoteAddress = channelHandlerContext.channel().remoteAddress();
 
         AbstractMessage msg = null;
         if (syncRequest.getOperationType().equals(Constants.MESSAGE_TYPE_UPDATE)) {
-            LOGGER.info("[SyncRequestHandler] [{}:{}<-->{}:{}] Receive SYNC request. UUID = {}, Message UUID = {}" +
+            LOGGER.info("[SyncRequestHandler] [{}<-->{}] Receive SYNC request. UUID = {}, Message UUID = {}" +
                             ", Operation Type = {}, Application Name = {}, Key = {}, Value = {}, Last Update = {}" +
                             ", Last Update Server Id = {}."
-                    , localAddress.getHostString(), localAddress.getPort(), remoteAddress.getHostString()
-                    , remoteAddress.getPort(), syncRequest.getUuid(), syncRequest.getMessageUuid()
+                    , localAddress, remoteAddress, syncRequest.getUuid(), syncRequest.getMessageUuid()
                     , syncRequest.getOperationType(), syncRequest.getApplicationName(), syncRequest.getKey()
                     , syncRequest.getValue(), SimpleDateFormat.getDateTimeInstance().format(syncRequest.getLastUpdate())
                     , syncRequest.getLastUpdateServerId());
             msg = new UpdateMessage(syncRequest.getMessageUuid(), syncRequest.getApplicationName()
                     , syncRequest.getKey(), syncRequest.getValue(), syncRequest.getLastUpdate(), syncRequest.getLastUpdateServerId());
         } else if (syncRequest.getOperationType().equals(Constants.MESSAGE_TYPE_DELETE)) {
-            LOGGER.info("[SyncRequestHandler] [{}:{}<-->{}:{}] Receive SYNC request. UUID = {}, Message UUID = {}" +
+            LOGGER.info("[SyncRequestHandler] [{}<-->{}] Receive SYNC request. UUID = {}, Message UUID = {}" +
                             ", Operation Type = {}, Application Name = {}, Key = {}, Last Update = {}" +
                             ", Last Update Server Id = {}."
-                    , localAddress.getHostString(), localAddress.getPort(), remoteAddress.getHostString()
-                    , remoteAddress.getPort(), syncRequest.getUuid(), syncRequest.getMessageUuid()
+                    , localAddress, remoteAddress, syncRequest.getUuid(), syncRequest.getMessageUuid()
                     , syncRequest.getOperationType(), syncRequest.getApplicationName(), syncRequest.getKey()
                     , SimpleDateFormat.getDateTimeInstance().format(syncRequest.getLastUpdate()), syncRequest.getLastUpdateServerId());
             msg = new DeleteMessage(syncRequest.getMessageUuid(), syncRequest.getApplicationName()
                     , syncRequest.getKey(), syncRequest.getLastUpdate(), syncRequest.getLastUpdateServerId());
         } else if (syncRequest.getOperationType().equals(Constants.MESSAGE_TYPE_INCREMENTAL_UPDATE)) {
-            LOGGER.info("[SyncRequestHandler] [{}:{}<-->{}:{}] Receive SYNC request. UUID = {}, Message UUID = {}" +
+            LOGGER.info("[SyncRequestHandler] [{}<-->{}] Receive SYNC request. UUID = {}, Message UUID = {}" +
                             ", Operation Type = {}, Application Name = {}, Key = {}, Base Message UUID = {}" +
                             ", Atomic Operation = {}, Value = {}, Last Update = {}, Last Update Server Id = {}."
-                    , localAddress.getHostString(), localAddress.getPort(), remoteAddress.getHostString()
-                    , remoteAddress.getPort(), syncRequest.getUuid(), syncRequest.getMessageUuid()
+                    , localAddress, remoteAddress, syncRequest.getUuid(), syncRequest.getMessageUuid()
                     , syncRequest.getOperationType(), syncRequest.getApplicationName(), syncRequest.getKey()
                     , syncRequest.getBaseMessageUuid(), syncRequest.getAtomicOperation(), syncRequest.getValue()
                     , SimpleDateFormat.getDateTimeInstance().format(syncRequest.getLastUpdate()), syncRequest.getLastUpdateServerId());
@@ -94,14 +90,16 @@ public class SyncRequestHandler implements Handler {
             msg.setFromId(syncRequest.getFromId());
         }
 
-        Result result = this.getNode().propagateMessage(msg);
+        final AbstractMessage applied = msg;
+        Result result = syncRequest instanceof ripple.server.tcp.delivery.DeliveryRequest
+                ? this.getNode().propagateDeliveryMessage(applied)
+                : this.getNode().getDeliveryManager().receiveUnordered(syncRequest, () -> this.getNode().propagateMessage(applied));
 
         SyncResponse syncResponse = new SyncResponse();
         syncResponse.setUuid(syncRequest.getUuid());
         syncResponse.setResult(result);
-        LOGGER.info("[SyncRequestHandler] [{}:{}<-->{}:{}] Send SYNC response. UUID = {}, Result = {}."
-                , localAddress.getHostString(), localAddress.getPort(), remoteAddress.getHostString()
-                , remoteAddress.getPort(), syncResponse.getUuid(), syncResponse.getResult());
+        LOGGER.info("[SyncRequestHandler] [{}<-->{}] Send SYNC response. UUID = {}, Result = {}."
+                , localAddress, remoteAddress, syncResponse.getUuid(), syncResponse.getResult());
         return syncResponse;
     }
 }

@@ -1,4 +1,13 @@
-
-
 # 课程课件及解压素材，仅保留在本地
 /课件/
+/设计模式重构报告/备份.zip
+
+# Office 临时文件和本地工具缓存
+~$*
+__pycache__/
+*.pyc
+.graph-it/
+.idea/
+
+# Ripple 本地运行目录
+/Ripple/Ripple/run-local/

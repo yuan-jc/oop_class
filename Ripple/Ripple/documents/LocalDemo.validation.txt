@@ -1,0 +1,77 @@
+Ripple 2.4 本地双端演示验证记录
+日期：2026-12-12，Asia/Shanghai
+工作树：%USERPROFILE%\orca\workspaces\Ripple-versions\ripple-2.4-delivery
+分支：2.4
+起始 HEAD：a4496d2，开始前 git status --short 为空。
+范围：仅本工作树；未修改主工作区、2.3 或其 run-local；不推送、不创建 PR。
+
+环境
+- Microsoft OpenJDK 21.0.7，编译目标 Java 8。
+- Windows PowerShell 5.1.22621.6133 实际执行 .cmd / .ps1。
+- Maven 3.9.9 临时工具路径：%TEMP%\ripple-demo-tools\apache-maven-3.9.9\bin\mvn.cmd。
+- 本机 PATH 未提供 Maven，已验证缺少 Maven 的明确提示及指定 -Maven 的构建路径。
+
+构建与单元测试
+- mvn test：BUILD SUCCESS，2026-12-12 16:35:27。
+- 最新 .cmd restart -Build -NoBrowser -Maven <本机 Maven 路径>：BUILD SUCCESS，2026-12-12 16:38:05。
+- 最新构建运行全部 75 个测试：common 30、server 30、client 15；失败 0、错误 0、跳过 0。
+- 新增 DemoSettingsTest：枚举、压缩依赖、PM 确认、HTML 转义、固定文件保存、保留其他配置、旧表单拒绝、禁止任意路径/跨角色配置、真实启动快照与运行中值不变。
+- Maven 实际产物：ripple-server/target/ripple-server-publish.tar.gz、ripple-client/target/ripple-client-publish.tar.gz。
+- 根脚本实际从上述发布包解压并运行，两端分别使用真实 Main。
+
+完整端到端自动化
+命令：python scripts/test-demo.py
+最终证据目录：%USERPROFILE%\AppData\Local\Temp\Ripple 演示 smoke ve232m7l
+目录保留 launcher-test.log、smoke-results.txt、独立数据和每轮两端日志。
+PASS two valid Jetty pages, home navigation, script path with spaces and Chinese
+PASS repeated start preserves exactly two process identities
+PASS legacy: client -> server and server -> subscribed client, existing key picker
+PASS CSRF token, enums, compression dependency, PM dependency, role and path allowlists
+PASS shared settings persistence, stale form protection, pending restart status
+PASS packed-compact-compressed: client -> server and server -> subscribed client, existing key picker
+PASS key-ordered: client -> server and server -> subscribed client, existing key picker
+PASS real startup reload: dir/memory, packed/compression/compact, batch, ordered and key-ordered
+PASS mismatched process ownership refuses stop
+PASS stop releases ports; occupied port fails before spawning; no leftover demo processes
+PASS stale source triggers build requirement instead of launching old artifacts
+PASS missing artifact and missing Maven produce a clear failure before starting
+另验证 Host=attacker.invalid 拒绝 403，中文应用名“课堂”在两端配置页正确显示。
+
+真实默认 URL
+- 服务端：http://127.0.0.1:24180/Runtime
+- 客户端：http://127.0.0.1:24181/Runtime
+- TCP：server 24101、client 24102，单节点 ID=1、star 拓扑、hashing candidateCount=1/divisor=1。
+- 默认端口实际 HTTP 双页为 200。最后一次统一重启后，两页 packed/compact 当前值均为 true，待重启行均为 0。
+
+浏览器与可视化验证
+- 不带 -NoBrowser 的根 start-demo.cmd 只执行一次，HTTP 两页就绪后，脚本完成两次系统默认 URL 打开调用，无报错。
+- Windows HTTP 默认关联读取为 ChromeHTML。未直接观察外部 Chrome 两个标签页的最终渲染，不能把 shell 调用成功等同于已目视确认外部标签页。
+- 其余启动 / 重启 / smoke 使用 -NoBrowser；重复 start 不再打开标签页。
+- 使用 Orca 原生浏览器规范，对两个固定 browserPageId 执行加载、控件快照和 full-screenshot，并实际查看图片。
+- 服务端：documents/local-demo-screenshots/server.png
+- 客户端：documents/local-demo-screenshots/client.png
+- 待重启 / 旧表单冲突：documents/local-demo-screenshots/pending-and-stale-form.png
+- 目视确认中文配置入口、当前/下次启动列、合法选项、保存按钮、原有导航和作用范围说明显示正常。
+- GUI 尝试保存时另一页面已更新演示配置；页面实际拒绝旧版本覆盖并正确显示待重启。保留该本地演示选择，后续统一重启加载一致。
+
+发现并修复的问题
+- 原服务端获取配置页面对缺失 ACK 直接解引用，真实单节点读写触发 HTTP 500；已增加空值处理，完整 smoke 覆盖此路径。
+- 两端原表单统一 UTF-8 解码，避免中文应用名/键通过 POST 后乱码。
+- Windows PowerShell 5 的 JSON 数组枚举与 java -version 标准错误流兼容问题已修复。
+- 自动化测试改用文件接收启动器输出，避免 Windows 后台子进程继承捕获管道造成 communicate 等待。
+- 同一轮两 JVM 使用固定启动快照，防止启动间隙保存造成共享协议版本不同。
+
+范围和限制
+- 只修改固定 .ripple-demo/ripple.properties 的允许枚举；页面无任意文件、命令或进程操作。
+- 保存需要统一 restart；不提供热切换，不在页面中执行进程管理命令。
+- 单服务端无法验证跨服务端复制效果；single/batch 与 ordered/unordered/key-ordered 已真实加载，但跨服务端语义仍由原有 Maven 测试覆盖。
+- PM 默认需要人工确认 demo.pm.ready=true，固定缓存路径。原实现缺少 JNI 时回退文件系统；本轮未验证真实持久内存硬件及 JNI 性能。
+- memory 重启丢数据；后端切换保留原目录，不迁移数据。
+- stop 只终止所有权匹配的演示进程，保留数据；不承诺完成正在执行的异步请求。
+- 外部默认浏览器页面最终渲染未目视观察；Orca 两页已目视检查并留图。
+
+清理
+- 最终执行根 start-demo.cmd stop，随后 status 显示 Demo is stopped。
+- 默认四个端口无监听；本机 java.exe 中没有 -Dripple.demo.owner 标记进程。
+- 所有本轮临时 smoke 启动的进程均经各自固定状态文件停止；未结束其他 Java 进程。
+- 用户配置、演示配置、数据、日志及验证临时目录保留。

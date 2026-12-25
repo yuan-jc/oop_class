@@ -82,7 +82,8 @@ public class NodePersistenceTest {
 
         assertTrue(node.getStorage().getMessageService().exist(update.getUuid()));
         assertNotNull(node.getStorage().getAckService().getAck(update.getUuid()));
-        assertEquals(1, syncSubmissions.get());
+        // Replication now reserves commit order synchronously, before asynchronous socket processing.
+        assertEquals(0, syncSubmissions.get());
         assertEquals(1, notifications.get());
     }
 

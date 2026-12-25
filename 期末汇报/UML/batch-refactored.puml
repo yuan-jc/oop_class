@@ -1,0 +1,145 @@
+@startuml batch-refactored
+title 批量复制与策略类图（2.4，重构后）
+
+skinparam defaultFontName "Microsoft YaHei"
+skinparam shadowing false
+skinparam packageStyle rectangle
+skinparam classAttributeIconSize 0
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #555555
+  ArrowColor #555555
+}
+hide empty members
+left to right direction
+
+package "ripple.server.tcp.replication" {
+  abstract class ReplicationFactory <<2.3>> #D9C2E9 {
+    + {static} configured() : ReplicationFactory
+    + createSender() : ReplicationSender
+    + createReceiver(node : Node) : ReplicationReceiver
+    + registerBatchCodec(encoder : MessageEncoder, decoder : MessageDecoder)
+  }
+  class BatchReplicationFactory <<2.3>> #D9C2E9 {
+    - endpoints : Set<String>
+    - batchPolicy : BatchPolicy
+    + createSender() : ReplicationSender
+    + createReceiver(node : Node) : ReplicationReceiver
+    + registerBatchCodec(encoder, decoder)
+  }
+  abstract class ReplicationSender <<2.3>> #D9C2E9 {
+    + {static} send(channel, request, confirmed)
+    # sendAttempt(ctx, attempt)
+    - inFlight : Map<UUID, Attempt>
+  }
+  class BatchReplicationSender <<2.3>> #D9C2E9 {
+    - queue : List<Attempt>
+    - queuedBytes : int
+    - flushTimer : ScheduledFuture
+    - policy : BatchPolicy
+    + BatchReplicationSender(endpoints)
+    + BatchReplicationSender(endpoints, policy)
+  }
+  abstract class ReplicationReceiver <<2.3>> #D9C2E9 {
+    + install(dispatcher : MessageHandler)
+  }
+  class BatchReplicationReceiver <<2.3>> #D9C2E9
+  class SyncBatch <<2.3>> #D9C2E9 {
+    - entries : List<SyncRequest>
+  }
+  class SyncBatchCodec <<2.3>> #D9C2E9 {
+    + MAX_COUNT = 64
+    + MAX_BODY = 16KiB
+    + MAX_ENTRY = 512
+    + encode / decode
+  }
+  interface BatchPolicy #B2DFDB {
+    + maxCount() : int
+    + maxBodyBytes() : int
+    + maxEntryBytes() : int
+    + maxWaitMillis() : long
+  }
+  class DefaultBatchPolicy #B2DFDB {
+    + DEFAULT_MAX_WAIT_MILLIS = 10
+    + maxCount() : 64
+    + maxBodyBytes() : 16KiB
+    + maxEntryBytes() : 512
+    + maxWaitMillis() : 10
+  }
+}
+
+package "ripple.server.tcp" {
+  class ServerChannelInitializer #FFE699
+  class SyncRequestHandler #FFE699
+}
+
+package "ripple.server.tcp.delivery" {
+  class DeliveryManager #E7E6E6 {
+    + submit(message, peer)
+  }
+  abstract class DeliverySender #E7E6E6
+}
+
+package "ripple.server.core" {
+  class Node #FFE699 {
+    - tracker : Tracker
+    - deliveryManager : DeliveryManager
+    - replicationFactory : ReplicationFactory
+    + propagateMessage(message) : Result
+  }
+  class Tracker #FFE699
+}
+
+package "ripple.common.tcp" {
+  enum MessageType #FFE699
+  class SyncRequest
+}
+
+' ---------- Composition and injection ----------
+BatchReplicationFactory --|> ReplicationFactory
+BatchReplicationFactory ..> BatchReplicationSender : 创建
+BatchReplicationFactory ..> BatchReplicationReceiver : 创建
+BatchReplicationFactory ..> SyncBatchCodec : 注册
+BatchReplicationFactory ..> BatchPolicy : 注入
+BatchReplicationSender --|> ReplicationSender
+BatchReplicationReceiver --|> ReplicationReceiver
+BatchReplicationSender "1" *-- "1" BatchPolicy : 组合
+DefaultBatchPolicy ..|> BatchPolicy
+ReplicationSender ..> SyncRequest : 发送
+ReplicationReceiver ..> SyncRequestHandler : 逐条处理
+BatchReplicationSender ..> SyncBatch : 创建
+SyncBatch "1" *-- "0..*" SyncRequest : entries
+SyncBatchCodec ..> SyncBatch : 编解码
+SyncBatchCodec ..> SyncRequest
+SyncBatchCodec ..> MessageType : SYNC_BATCH_REQUEST
+SyncRequestHandler ..> Node : propagate
+Node --> DeliveryManager
+Node --> ReplicationFactory
+Node *-- Tracker
+DeliveryManager --> DeliverySender
+DeliverySender ..> ReplicationSender : 经连接发送
+ServerChannelInitializer ..> ReplicationFactory : 安装复制器
+ServerChannelInitializer ..> DeliveryManager : 安装交付处理器
+
+note bottom of BatchReplicationSender
+  BatchPolicy 作为策略对象注入，默认策略保持 10 ms 窗口、最多 64 条、
+  正文 16 KiB、单条上限 512 B；新增策略只需实现接口并注入，
+  无需修改发送器的队列、定时器与确认流程。
+end note
+
+note bottom of BatchPolicy
+  策略对象封装发送端聚合阈值；接收端 SyncBatchCodec 同时执行协议上限校验，
+  发送策略与协议约束形成双重保障，默认参数保持原有行为。
+end note
+
+note bottom of Node
+  Node 通过 ReplicationFactory 选择复制产品族，通过 DeliveryManager
+  组织交付目标；批量阈值由复制工厂注入，Node 无需感知具体策略实现。
+end note
+
+legend bottom
+  紫框 = 2.3/2.4 批量复制新增类；青框 = 本次设计重构新增的策略接口/实现（BatchPolicy、DefaultBatchPolicy）。
+  黄框 = 带宽优化中修改的已有类；灰框 = 2.4 交付层上下文；白框 = 上下文类。
+  本图聚焦批量复制链路；编解码与压缩策略类图见上一张图。
+endlegend
+@enduml

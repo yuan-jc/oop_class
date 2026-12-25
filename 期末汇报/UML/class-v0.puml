@@ -1,0 +1,170 @@
+@startuml class-v0
+title V0 消息传输类图（原始线格式）
+
+skinparam defaultFontName "Microsoft YaHei"
+skinparam shadowing false
+skinparam packageStyle rectangle
+skinparam classAttributeIconSize 0
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #555555
+  ArrowColor #555555
+}
+hide empty members
+left to right direction
+
+package "ripple.common.tcp" {
+  class Message {
+    - type : MessageType
+    - uuid : UUID
+  }
+  enum MessageType #FFE699
+  class SyncRequest
+  class SyncResponse
+  class PutRequest
+  class PutResponse
+  class DispatchRequest
+  class DispatchResponse
+
+  interface Encoder #FFE699 {
+    + encode(message : Message, byteBuf : ByteBuf)
+  }
+  interface Decoder #FFE699 {
+    + decode(byteBuf : ByteBuf, messageType : MessageType) : Message
+  }
+  interface Handler {
+    + handle(ctx : ChannelHandlerContext, message : Message) : Message
+  }
+  class MessageEncoder #FFE699 {
+    - encoders : Map<MessageType, Encoder>
+    + registerEncoder(type : MessageType, encoder : Encoder)
+    # encode(ctx : ChannelHandlerContext, message : Message, out : ByteBuf)
+  }
+  class MessageDecoder #FFE699 {
+    - decoders : Map<MessageType, Decoder>
+    + registerDecoder(type : MessageType, decoder : Decoder)
+    # decode(ctx : ChannelHandlerContext, in : ByteBuf, out : List<Object>)
+  }
+  class MessageHandler {
+    - handlers : Map<MessageType, Handler>
+    + registerHandler(type : MessageType, handler : Handler)
+  }
+  class SyncRequestEncoder #FFE699
+  class SyncRequestDecoder #FFE699
+  class DispatchRequestEncoder
+  class DispatchRequestDecoder
+}
+
+package "ripple.common.helper" {
+  class TypeHelper <<utility>> #FFE699 {
+    + {static} readUuid(byteBuf : ByteBuf) : UUID
+    + {static} writeUuid(value : UUID, byteBuf : ByteBuf)
+  }
+}
+
+package "ripple.server.tcp" {
+  class ServerChannelInitializer #FFE699
+  class ServerMessageHandler
+  class PutRequestHandler
+  class SyncRequestHandler #FFE699
+}
+
+package "ripple.server.helper" {
+  class Api #FFE699 {
+    + {static} sync(channel : Channel, message : AbstractMessage)
+    + {static} dispatch(channel : Channel, signature : String, message : AbstractMessage)
+  }
+}
+
+package "ripple.server.core" {
+  class Node #FFE699 {
+    - nodeList : List<NodeMetadata>
+    - clientDispatcher : ClientDispatcher
+    - tracker : Tracker
+    + propagateMessage(message : AbstractMessage) : Result
+  }
+  class Tracker #FFE699
+  interface ClientDispatcher {
+    + notifyClients(clients : Set<ClientMetadata>, message : AbstractMessage) : boolean
+  }
+  class EqualDivisionClientDispatcher
+}
+
+package "ripple.client.core.tcp" {
+  class ClientChannelInitializer #FFE699
+  class ClientMessageHandler
+}
+
+' ---------- Message hierarchy ----------
+Message <|-- SyncRequest
+Message <|-- SyncResponse
+Message <|-- PutRequest
+Message <|-- PutResponse
+Message <|-- DispatchRequest
+Message <|-- DispatchResponse
+Message --> MessageType
+
+' ---------- Codec registries and handlers ----------
+MessageEncoder "1" *-- "0..*" Encoder : encoders
+MessageDecoder "1" *-- "0..*" Decoder : decoders
+MessageHandler "1" *-- "0..*" Handler : handlers
+MessageEncoder ..> Message : 编码
+MessageDecoder ..> Message : 解码
+MessageHandler ..> Message : 分发
+MessageEncoder ..> MessageType : key
+MessageDecoder ..> MessageType : key
+
+SyncRequestEncoder ..|> Encoder
+SyncRequestDecoder ..|> Decoder
+DispatchRequestEncoder ..|> Encoder
+DispatchRequestDecoder ..|> Decoder
+SyncRequestEncoder ..> TypeHelper
+SyncRequestDecoder ..> TypeHelper
+DispatchRequestEncoder ..> TypeHelper
+DispatchRequestDecoder ..> TypeHelper
+
+ServerMessageHandler --|> MessageHandler
+ClientMessageHandler --|> MessageHandler
+PutRequestHandler ..|> Handler
+SyncRequestHandler ..|> Handler
+
+' ---------- Pipeline setup ----------
+ServerChannelInitializer ..> MessageEncoder : 创建并登记
+ServerChannelInitializer ..> MessageDecoder : 创建并登记
+ServerChannelInitializer ..> ServerMessageHandler : 创建
+ServerChannelInitializer ..> PutRequestHandler : 登记
+ServerChannelInitializer ..> SyncRequestHandler : 登记
+ClientChannelInitializer ..> MessageEncoder : 创建并登记
+ClientChannelInitializer ..> MessageDecoder : 创建并登记
+ClientChannelInitializer ..> ClientMessageHandler : 创建
+
+' ---------- Message flow / core ----------
+Node --> ClientDispatcher
+Node *-- Tracker
+Node ..> Api : 发送同步/分发
+EqualDivisionClientDispatcher ..|> ClientDispatcher
+EqualDivisionClientDispatcher ..> Api
+Api ..> SyncRequest : 构造
+Api ..> DispatchRequest : 构造
+PutRequestHandler ..> Node : put/propagate
+SyncRequestHandler ..> Node : propagate
+
+note bottom of MessageType
+  V0 定义了 24 种消息类型（0..23），
+  这里只展开与消息传输直接相关的请求/响应类；
+  其余请求/响应类同构省略。
+end note
+
+note bottom of TypeHelper
+  V0 中 UUID 以 40 B 文本写入；
+  操作类型也以字符串写入。
+end note
+
+legend bottom
+  黄框 = V0 已存在、后续带宽优化中被修改的类。
+  绿框 = 正文压缩新增类；蓝框 = packedFrame/帧压缩新增类；紫框 = 批量复制新增类（V0 中均不存在）。
+  灰框/白框 = 上下文或未在带宽优化中修改的类；本图不展开 UI、存储、Netty 基类和其他消息编解码对。
+  中间版本 V1、V2 等不单独画图；这里只对照 V0 与最新基线（2.4）。
+endlegend
+@enduml
+

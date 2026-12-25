@@ -47,14 +47,14 @@ public class Api {
         channel.writeAndFlush(heartbeatRequest);
     }
 
-    public static void sync(Channel channel, AbstractMessage message) {
+    public static SyncRequest syncRequest(AbstractMessage message, int fromId) {
         SyncRequest syncRequest = new SyncRequest();
         syncRequest.setUuid(UUID.randomUUID());
         syncRequest.setMessageUuid(message.getUuid());
         syncRequest.setOperationType(message.getType());
         syncRequest.setApplicationName(message.getApplicationName());
         syncRequest.setKey(message.getKey());
-        syncRequest.setFromId(message.getFromId());
+        syncRequest.setFromId(fromId);
         if (message instanceof UpdateMessage) {
             syncRequest.setValue(((UpdateMessage) message).getValue());
         } else if (message instanceof IncrementalUpdateMessage) {
@@ -64,6 +64,12 @@ public class Api {
         }
         syncRequest.setLastUpdate(message.getLastUpdate());
         syncRequest.setLastUpdateServerId(message.getLastUpdateServerId());
+        return syncRequest;
+    }
+
+    /** Client dispatch remains the original single-message protocol. */
+    public static void sync(Channel channel, AbstractMessage message) {
+        SyncRequest syncRequest = syncRequest(message, message.getFromId());
         InetSocketAddress localAddress = ((NioSocketChannel) channel).localAddress();
         InetSocketAddress remoteAddress = ((NioSocketChannel) channel).remoteAddress();
         LOGGER.info("[Api] [{}:{}<-->{}:{}] Send SYNC request. UUID = {}, Message UUID = {}" +

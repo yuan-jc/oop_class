@@ -1,0 +1,46 @@
+Ripple 2.4 本地验证记录
+日期：2026-12-12（构建工具输出使用本机 +08:00 时区）
+基线：本地 2.3 = 38e9a684404b5a8fed6f6c5b9dcddd0140495183
+分支：2.4，从实际 2.3 头创建，无 force、无推送、无 PR。
+工作树：%USERPROFILE%/orca/workspaces/Ripple-versions/ripple-2.4-delivery
+工具：Microsoft OpenJDK 21.0.7，Apache Maven 3.9.11，Windows amd64。
+Maven 未在 PATH 中；使用临时目录 ripple-maven-3.9.11/apache-maven-3.9.11/bin/mvn.cmd。
+
+执行：mvn -B test
+结果：BUILD SUCCESS，12.447 秒，2026-12-12T13:35:44+08:00。
+common：27 项；server：26 项；client：15 项；共 68 项，失败 0，错误 0，跳过 0。
+
+最终执行：mvn -B package
+结果：BUILD SUCCESS，21.517 秒，2026-12-12T13:39:19+08:00。
+common：27 项；server：26 项；client：15 项；共 68 项，失败 0，错误 0，跳过 0。
+交付测试 DeliveryProtocolTest：11 项全通过；原 ReplicationProtocolTest：6 项全通过。
+构件：ripple-common/target/ripple-common.jar
+      ripple-server/target/ripple-server.jar
+      ripple-server/target/ripple-server-publish.tar.gz
+      ripple-client/target/ripple-client.jar
+      ripple-client/target/ripple-client-publish.tar.gz
+原始控制台记录：工作树内 delivery-test.log / delivery-package.log（被现有 *.log 忽略规则排除，不提交）。
+Surefire 明细：各模块 target/surefire-reports（构建产物，不提交）。
+
+新增覆盖：
+1. 配置优先级、默认模式、目标覆盖、非法值、工厂与确认产品。
+2. 首项失败后 ordered 仅重试队首，unordered 独立发送，key-ordered 允许跨键继续。
+3. 接收乱序/缺失前序、失败不推进、丢 ACK 后去重确认。
+4. applicationName+key 的无碰撞分组、跨应用独立推进。
+5. v0 / Packed+compact 与 single / batch 的 4 种组合中有序信封真实编码、解码。
+6. 真实 Node.put 提交入口、Tracker 重试、B ordered / C key-ordered 各自推进。
+7. EmbeddedChannel 断线与连接替换后保持同一会话、同一序号，真实持久化处理和重复确认。
+8. 真实接收入口存储失败/乱序的失败响应，成功重试后继续。
+9. 4096 个待发请求上限拒绝，不分配后续序号。
+10. B ordered / C unordered 的直接信封，不再次进入接收节点 Overlay。
+11. 使用实际节点执行器确认有序持久化不在发起网络处理的线程上执行。
+保留：批内部分失败、batchPeers 白名单、原 single/batch 响应、原客户端路由与分发集成测试。
+
+研发中曾发现并修复：旧测试依赖异步任务提交计数；确认异步落盘需等待；Tracker 一轮扫描重复强制重试同一队首。
+git diff --check：通过。
+原 F:/2026autumn/Ripple-versions 保持 2.3 / 38e9a68；观察到未跟踪 run-local/，未修改或清理。
+
+未验证/限制：跨主机真实网络故障、进程崩溃恢复、持久化会话迁移、跨来源全局顺序与性能收益。
+有序/混合模式改为直接 fanout，全部 ACK 目标须 2.4 且直接可达；默认全 unordered 保留 Overlay。
+接收会话和发送键流均有资源上限；用尽后需排空并协调重启。
+进程重启不能续接旧有序队列；旧 Tracker 记录明确记录错误并保持待确认，不无序补发。

@@ -25,6 +25,7 @@ public class Main {
     private static final Logger LOGGER = LoggerFactory.getLogger(Main.class);
 
     public static void main(String[] args) {
+        ripple.common.config.DemoSettings.initialize("server");
         String storageLocation = System.getProperty("storageLocation");
         if (storageLocation == null) {
             String defaultStorageLocation = "database.sqlite";

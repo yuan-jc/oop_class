@@ -75,6 +75,7 @@ public class MessageDecoder extends ByteToMessageDecoder {
                     : TypeHelper.withV0Body(() -> decoder.decode(byteBuf, messageType));
             out.add(message);
         } else {
+            byteBuf.skipBytes(byteBuf.readableBytes());
             LOGGER.info("[MessageDecoder] decode(): Cannot find the decoder for the message type: {}.", messageType);
         }
     }

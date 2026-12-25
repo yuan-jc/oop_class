@@ -1,5 +1,9 @@
 # Ripple
 
+服务端交付协议（2.4）：[严格有序、允许乱序和按键有序的配置、保证与验证](documents/DeliveryProtocol.zh-cn.md)。
+
+Windows 双端课堂演示：双击根目录 `start-demo.cmd`，自动启动一个服务端和一个客户端并打开两端配置页面。保存运行配置后执行 `start-demo.cmd restart`，停止使用 `start-demo.cmd stop`；[中文用法与限制](documents/LocalDemo.zh-cn.md)。
+
 A flexible pub-sub system for large-scale clusters
 
 - [Ripple](#ripple)
@@ -22,6 +26,8 @@ A flexible pub-sub system for large-scale clusters
     - [Creating clients](#creating-clients)
     - [Measuring the latency](#measuring-the-latency)
     - [Analyzing](#analyzing)
+
+**Ripple 2.3:** [Server replication batching: setup, compatibility, and measurements](documents/BatchReplication.zh-cn.md). Single-request mode remains the default.
 
 ## Quick start
 

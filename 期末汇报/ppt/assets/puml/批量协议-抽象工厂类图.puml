@@ -1,0 +1,50 @@
+@startuml batch-replication-factory
+skinparam monochrome true
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName "Microsoft YaHei"
+skinparam classFontSize 15
+skinparam classAttributeFontSize 13
+skinparam nodesep 28
+skinparam ranksep 32
+skinparam dpi 180
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #1F2937
+  ArrowColor #1F2937
+}
+hide empty members
+
+abstract class ReplicationFactory <<abstract factory>> {
+  + createSender() : ReplicationSender
+  + createReceiver(node : Node) : ReplicationReceiver
+  + registerBatchCodec(encoder, decoder)
+}
+
+class SingleReplicationFactory
+class BatchReplicationFactory
+
+abstract class ReplicationSender {
+  # sendAttempt(ctx, attempt)
+}
+
+class SingleReplicationSender
+class BatchReplicationSender
+
+class ReplicationReceiver {
+  + install(handler : MessageHandler)
+}
+
+class BatchReplicationReceiver
+
+ReplicationFactory <|-- SingleReplicationFactory
+ReplicationFactory <|-- BatchReplicationFactory
+ReplicationSender <|-- SingleReplicationSender
+ReplicationSender <|-- BatchReplicationSender
+ReplicationReceiver <|-- BatchReplicationReceiver
+
+SingleReplicationFactory ..> SingleReplicationSender : <<create>>
+SingleReplicationFactory ..> ReplicationReceiver : <<create>>
+BatchReplicationFactory ..> BatchReplicationSender : <<create>>
+BatchReplicationFactory ..> BatchReplicationReceiver : <<create>>
+@enduml

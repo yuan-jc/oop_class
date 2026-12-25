@@ -34,6 +34,7 @@ public class HomeServlet extends BaseServlet {
         LOGGER.info("[HomeServlet] Receive GET request.");
 
         StringBuilder stringBuilder = new StringBuilder();
+        if (ripple.common.config.DemoSettings.enabled()) stringBuilder.append("<p class=\"alert alert-primary\"><a href=\"/Runtime\"><strong>运行配置 → 选择存储、线协议与编码</strong></a> · 保存后使用 start-demo.cmd restart 生效</p>");
         stringBuilder.append("                <p>\n");
         stringBuilder.append("                    ").append(this.getClient().getStringTable().clientIpAddress()).append(": ").append(this.getClient().getAddress()).append("\n");
         stringBuilder.append("                </p>\n");

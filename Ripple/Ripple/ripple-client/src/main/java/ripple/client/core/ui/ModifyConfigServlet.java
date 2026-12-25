@@ -35,6 +35,7 @@ public class ModifyConfigServlet extends BaseServlet {
         LOGGER.info("[ModifyConfigServlet] Receive GET request.");
 
         StringBuilder stringBuilder = new StringBuilder();
+        stringBuilder.append(ripple.common.helper.ExistingConfigPicker.render(this.getClient().getStorage().getItemService().getAllItems()));
         stringBuilder.append("                <form action=\"").append(Endpoint.UI_MODIFY_CONFIG).append("\" method=\"post\">\n");
         stringBuilder.append("                    <div class=\"form-group\">\n");
         stringBuilder.append("                        <label for=\"applicationName\">");

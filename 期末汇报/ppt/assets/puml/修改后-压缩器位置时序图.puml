@@ -1,0 +1,42 @@
+@startuml slide-compressor-position
+title 修改后：压缩器在编解码链路中的位置
+
+autonumber
+skinparam defaultFontName "Microsoft YaHei"
+skinparam shadowing false
+skinparam sequence {
+  ArrowColor #555555
+  LifeLineBorderColor #777777
+  ParticipantBorderColor #555555
+}
+
+participant "发送端\n(Api / ReplicationSender)" as S
+participant "MessageEncoder" as ME
+participant "SyncRequestEncoder" as SE
+participant "ValueCodec\n(压缩策略)" as VC #B2DFDB
+participant "PackedFrame\n(4B 头)" as PF #BDD7EE
+participant "接收端\n(Subscriber / Peer)" as R
+
+S ->> ME : encode(SyncRequest)
+ME ->> SE : encodePacked(message, byteBuf, allowCompression)
+SE ->> VC : write(value, byteBuf, allowCompression)
+alt value ≥ 512 B 且压缩后更小
+  VC -> VC : Deflate 压缩
+  VC -->> SE : compressed = true
+else 不压缩
+  VC -->> SE : compressed = false
+end
+SE -->> ME : compressed
+ME ->> PF : 写入 4B 包头（压缩位 + 类型 + 长度）
+ME ->> R : SYNC_REQUEST 字节
+
+note over R
+  接收端：PackedFrameDecoder 读取压缩位
+  MessageDecoder → SyncRequestDecoder → ValueCodec.readCompressed
+end note
+
+note over VC
+  压缩器位置：SYNC_REQUEST 的 value 编解码阶段；
+  批量路径由 SyncBatchCodec 独立编解码。
+end note
+@enduml

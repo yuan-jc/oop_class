@@ -1,0 +1,4 @@
+corpus,text_bytes,max_payload_bytes,message_count,baseline_total_frame_bytes,optimized_total_frame_bytes,saved_bytes,baseline_tcp_transfer_median_ns,optimized_tcp_transfer_median_ns
+little_prince,103613,1024,102,111161,59617,51544,508900,287800
+little_prince,103613,10240,11,104427,44138,60289,555000,318300
+little_prince,103613,102400,2,103761,40460,63301,478200,225000

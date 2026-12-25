@@ -112,7 +112,10 @@ public class GetConfigServlet extends BaseServlet {
                     history += "                                <span>" + this.getNode().getStringTable().serverId() + ": " + message.getLastUpdateServerId() + "; </span> <br />";
                     // TODO: Currently the complete ack information only stored in the source node of the message
                     if (message.getLastUpdateServerId() == this.getNode().getId()) {
-                        Set<Integer> set = this.getNode().getStorage().getAckService().getAck(message.getUuid()).getAckNodes();
+                        // ACK records may be absent while replication progress is initialized
+                        // or after it is recycled, especially in a single-node demo.
+                        ripple.common.entity.Ack ack = this.getNode().getStorage().getAckService().getAck(message.getUuid());
+                        Set<Integer> set = ack == null ? null : ack.getAckNodes();
                         if (set != null) {
                             history += "                                <span>" + this.getNode().getStringTable().ackServer() + ": ";
                             for (Integer id : set) {

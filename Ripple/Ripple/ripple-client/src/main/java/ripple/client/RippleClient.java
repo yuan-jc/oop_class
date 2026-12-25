@@ -41,6 +41,7 @@ import ripple.client.core.ui.Endpoint;
 import ripple.client.core.ui.GetConfigServlet;
 import ripple.client.core.ui.GetSubscriptionServlet;
 import ripple.client.core.ui.HomeServlet;
+import ripple.client.core.ui.PageGenerator;
 import ripple.client.core.ui.IncrementalUpdateServlet;
 import ripple.client.core.ui.ModifyConfigServlet;
 import ripple.client.core.ui.RemoveConfigServlet;
@@ -435,6 +436,8 @@ public class RippleClient {
 
     public void registerHandlers(ServletContextHandler servletContextHandler) {
         // UI
+        this.registerServlet(servletContextHandler, new ripple.common.config.DemoSettingsServlet("client",
+                (title, content) -> PageGenerator.buildPage("Ripple - " + title, title, content, this.getStringTable())), "/Runtime");
         this.registerServlet(servletContextHandler, new HomeServlet(this), Endpoint.UI_HOME);
         this.registerServlet(servletContextHandler, new StyleServlet(this), Endpoint.UI_STYLE);
         this.registerServlet(servletContextHandler, new GetConfigServlet(this), Endpoint.UI_GET_CONFIG);
@@ -570,6 +573,7 @@ public class RippleClient {
             this.setServer(new Server());
             ServerConnector serverConnector = new ServerConnector(this.getServer());
             serverConnector.setPort(this.getUiPort());
+            if (ripple.common.config.DemoSettings.enabled()) serverConnector.setHost("127.0.0.1");
             this.getServer().setConnectors(new Connector[]{serverConnector});
             ServletContextHandler servletContextHandler = new ServletContextHandler();
             this.registerHandlers(servletContextHandler);

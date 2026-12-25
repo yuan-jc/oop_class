@@ -6,13 +6,19 @@
 
 | 路径 | 内容 |
 |---|---|
-| [Ripple/](Ripple/) | 原版 Java 发布订阅系统源码、构建配置和许可证 |
+| [Ripple/](Ripple/) | 期末版 Java 发布订阅系统源码、测试、构建配置和许可证 |
 | [bandwidth_test/](bandwidth_test/) | 在引擎外部运行的带宽和限速稳定性测试工具 |
 | [middle_report/](middle_report/) | 设计、统计口径、预实验和实施验收报告 |
 | [traces/](traces/) | 最初的空闲基线、单次发布 PCAP 与逐包记录 |
 | [bandwidth_test/results/](bandwidth_test/results/) | 已有实验的统计、原始事件、抓包及日志，包括失败与中断记录 |
 
-## 构建与运行
+## 期末版本
+
+[期末报告与演示](../期末汇报/)对应本地 `Ripple-versions` 分支 `2.4`（`85dfe4bcd3a00888bd855e81bc2676e651ef5045`）及该分支工作区的策略重构。`ValueCodec` 与 `DeflateValueCodec` 负责正文压缩，`PayloadCodec` 保留兼容入口；`BatchPolicy` 与 `DefaultBatchPolicy` 提供批量复制阈值。详见 [UML 对照图](../期末汇报/UML/)、[批量复制](Ripple/documents/BatchReplication.zh-cn.md) 和 [交付协议](Ripple/documents/DeliveryProtocol.zh-cn.md)。
+
+进入内层 `Ripple/` 执行 `mvn package` 即可运行测试并打包。Windows 上可用 `start-demo.cmd` 启动双端演示，详见[本地演示说明](Ripple/documents/LocalDemo.zh-cn.md)。下方带宽测试工具和历史数据对应各自的实验版本，不是本次重测结果。
+
+## 外部带宽实验
 
 使用 WSL/Linux、JDK 8 或更高版本及 Maven：
 
@@ -30,7 +36,7 @@ sudo bash run.sh --size 256 --rate 5 --duration 2 \
 
 ## 源码来源
 
-`Ripple/` 源码来自 [ISCAS-SSG/Ripple](https://github.com/ISCAS-SSG/Ripple)，归档时版本为 `468e9cb4296110467e3cfdafed412b3dbecfd52a`。原版源码按 [Mulan PSL v2](Ripple/LICENSE) 授权，原作者版权声明和许可证保持原样。
+`Ripple/` 源码来自 [ISCAS-SSG/Ripple](https://github.com/ISCAS-SSG/Ripple)，上游原版基准为 `468e9cb4296110467e3cfdafed412b3dbecfd52a`。原版源码按 [Mulan PSL v2](Ripple/LICENSE) 授权，原作者版权声明和许可证保持原样。
 
 `bandwidth_test/` 包含独立测试工具；原版对照通过发行包加载原版程序，优化对照按归档的 Git 标签分别构建。
 

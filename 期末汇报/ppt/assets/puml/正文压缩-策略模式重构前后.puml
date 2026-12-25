@@ -1,0 +1,52 @@
+@startuml compression-strategy-refactor
+skinparam monochrome true
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName "Microsoft YaHei"
+skinparam classFontSize 14
+skinparam classAttributeFontSize 12
+skinparam nodesep 24
+skinparam ranksep 26
+skinparam packageStyle rectangle
+skinparam dpi 180
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #1F2937
+  ArrowColor #1F2937
+}
+hide empty members
+
+package "重构前" {
+  class "SyncRequestEncoder" as BeforeEncoder
+  class "SyncRequestDecoder" as BeforeDecoder
+  class "PayloadCodec" as BeforePayloadCodec <<static utility>> {
+    + {static} write(value, buffer, allowCompression) : boolean
+    + {static} readCompressed(buffer) : String
+  }
+  note bottom of BeforePayloadCodec : 内部直接使用 Deflate
+  BeforeEncoder ..> BeforePayloadCodec : uses
+  BeforeDecoder ..> BeforePayloadCodec : uses
+}
+
+package "重构后" {
+  class "SyncRequestEncoder" as AfterEncoder {
+    - valueCodec : ValueCodec
+  }
+  class "SyncRequestDecoder" as AfterDecoder {
+    - valueCodec : ValueCodec
+  }
+  interface "ValueCodec" as AfterValueCodec {
+    + write(value, buffer, allowCompression) : boolean
+    + readCompressed(buffer) : String
+  }
+  class "DeflateValueCodec" as AfterDeflateValueCodec {
+    + write(...)
+    + readCompressed(...)
+    - writeCompressed(...)
+    - inflate(...)
+  }
+  AfterEncoder o--> AfterValueCodec : uses
+  AfterDecoder o--> AfterValueCodec : uses
+  AfterDeflateValueCodec ..|> AfterValueCodec : implements
+}
+@enduml

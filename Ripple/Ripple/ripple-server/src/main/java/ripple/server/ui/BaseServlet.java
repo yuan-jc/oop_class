@@ -18,6 +18,13 @@ import javax.servlet.http.HttpServlet;
  * @author Zhen Tang
  */
 public class BaseServlet extends HttpServlet {
+    @Override
+    protected void service(javax.servlet.http.HttpServletRequest request, javax.servlet.http.HttpServletResponse response)
+            throws javax.servlet.ServletException, java.io.IOException {
+        request.setCharacterEncoding("UTF-8");
+        super.service(request, response);
+    }
+
     private Node node;
 
     public BaseServlet(Node node) {

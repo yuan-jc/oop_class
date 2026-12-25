@@ -1,0 +1,97 @@
+@startuml sequence-refactored
+title 重构后消息传输时序图（2.4，batch 模式）
+
+autonumber
+skinparam defaultFontName "Microsoft YaHei"
+skinparam shadowing false
+skinparam sequence {
+  ArrowColor #555555
+  LifeLineBorderColor #777777
+  ParticipantBorderColor #555555
+}
+
+participant "Publisher : RippleClient" as Pub
+participant "PutRequestHandler\n(server-1)" as Put
+participant "Node\n(server-1)" as Node #FFE699
+participant "EqualDivisionClientDispatcher\n(server-1)" as Disp
+participant "Api\n(server-1)" as Api #FFE699
+participant "Subscriber : RippleClient" as Sub
+participant "DeliveryManager\n(server-1)" as DM #E7E6E6
+participant "DeliverySender\n(server-1)" as DS #E7E6E6
+participant "BatchReplicationSender\n(server-1)" as BRS #D9C2E9
+participant "BatchReplicationReceiver\n(server-2)" as BRR #D9C2E9
+participant "SyncRequestHandler\n(server-2)" as PeerH #FFE699
+participant "Tracker\n(server-1)" as Tracker #FFE699
+
+note over Pub, Sub
+  2.4 可配置的带宽优化：compact（需与 packedFrame 同时启用）、packedFrame、
+  frameCompression；多消息合并发生在服务端→服务端的 SYNC 复制上，
+  正文压缩作用于 SYNC_REQUEST(update) 的 value。
+end note
+
+Pub ->> Put : PUT_REQUEST(app, key, value, uuid)
+activate Put
+Put -> Node : put(app, key, value)
+activate Node
+Node -> Node : propagateMessage()\nMessagePersistence.store()
+Node -> Tracker : initProgress(message)
+Node -> Disp : doNotifyClients(message)
+activate Disp
+Disp -> Api : sync()
+Api ->> Sub : SYNC_REQUEST(app, key, value)
+Disp -->> Node : returned
+Node -> DM : replicate(message, peer)
+DM -> Api : syncRequest(message, nodeId)
+Api -->> DM : SyncRequest
+DM -> DS : submit(request, channelSupplier, confirmed)
+DS ->> BRS : sendAttempt(request)\n经 ReplicationSender.send
+BRS -> BRS : enqueue(request)\n首条后 10 ms / 最多 64 条 / 16 KiB
+Node -->> Put : Result
+Put -->> Pub : PUT_RESPONSE(success)
+deactivate Put
+deactivate Node
+Sub -->> Api : SYNC_RESPONSE（异步）
+deactivate Disp
+
+note over BRS
+  批处理阈值由 BatchPolicy 提供（默认 10 ms / 64 条 / 16 KiB / 单条 512 B）；
+  若队列满 64 条、正文将超过 16 KiB、fromId 改变，
+  或新请求必须单条发送，则先 flush；只有 1 条时直接发普通 SYNC_REQUEST。
+end note
+
+BRS ->> BRR : SYNC_BATCH_REQUEST(count, fromId, entries)
+activate BRR
+loop 每条 entry（按线上顺序）
+  BRR -> PeerH : handle(entry)
+  PeerH -> PeerH : applyMessageToStorage(entry)
+  PeerH -->> BRR : SYNC_RESPONSE(entry)
+end
+BRR ->> BRS : SYNC_RESPONSE(entry) × N
+deactivate BRR
+
+BRS -> DS : confirmed(entry)
+DS -> Tracker : recordAck(messageUuid, peerId)
+
+note over BRS, BRR
+  批量信封：1 B 条数 + 4 B 共享 fromId + 连续 SyncRequest 正文。
+  批量只有 2..64 条才发送；单条退回普通 SYNC_REQUEST。
+  接收端逐条独立持久化并返回 SyncResponse，没有批量级 ACK；
+  批量条目超过 512 B、非白名单 peer 或 DeliveryRequest 时不批量。
+end note
+
+note over Pub, Sub
+  紧凑/压缩/帧格式：
+  compact：UUID 16 B + 操作码 1 B（需 packedFrame=true）；
+  packedFrame：长度与类型共用 4 B 头；
+  frameCompression：仅 SYNC_REQUEST(update) 的 value ≥512 B 且压缩有净收益；
+  同步更新的 value 编解码由 ValueCodec 策略完成（默认 DeflateValueCodec）；
+  服务端→订阅者的 SYNC_REQUEST 仍受该压缩规则约束。
+end note
+
+legend bottom
+  黄框 = 带宽优化中修改的已有类；紫框 = 批量复制新增类；
+  灰框 = 2.4 交付层（不是带宽优化着色范围）；白框 = 上下文类。
+  绿/蓝/青框（V2 正文压缩、V2.1 帧压缩、本次策略重构）详见 class-refactored 类图。
+endlegend
+@enduml
+

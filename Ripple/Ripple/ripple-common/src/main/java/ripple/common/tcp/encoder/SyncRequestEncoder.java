@@ -13,15 +13,27 @@ package ripple.common.tcp.encoder;
 import io.netty.buffer.ByteBuf;
 import ripple.common.entity.Constants;
 import ripple.common.helper.TypeHelper;
+import ripple.common.tcp.DeflateValueCodec;
 import ripple.common.tcp.Encoder;
 import ripple.common.tcp.Message;
-import ripple.common.tcp.PayloadCodec;
+import ripple.common.tcp.ValueCodec;
 import ripple.common.tcp.message.SyncRequest;
 
 /**
  * @author Zhen Tang
  */
 public class SyncRequestEncoder implements Encoder {
+    private final ValueCodec valueCodec;
+
+    public SyncRequestEncoder() {
+        this(new DeflateValueCodec());
+    }
+
+    public SyncRequestEncoder(ValueCodec valueCodec) {
+        if (valueCodec == null) throw new NullPointerException("valueCodec");
+        this.valueCodec = valueCodec;
+    }
+
     @Override
     public void encode(Message message, ByteBuf byteBuf) {
         encodePacked(message, byteBuf, false);
@@ -29,9 +41,16 @@ public class SyncRequestEncoder implements Encoder {
 
     @Override
     public boolean encodePacked(Message message, ByteBuf byteBuf, boolean allowCompression) {
-        boolean compressed = false;
         SyncRequest syncRequest = (SyncRequest) message;
         byteBuf.writeByte(syncRequest.getType().getValue());
+        boolean compressed = encodeBody(syncRequest, byteBuf, allowCompression);
+        byteBuf.writeInt(syncRequest.getFromId());
+        return compressed;
+    }
+
+    /** Encode the fields shared with each batch entry; the envelope supplies fromId. */
+    public boolean encodeBody(SyncRequest syncRequest, ByteBuf byteBuf, boolean allowCompression) {
+        boolean compressed = false;
         TypeHelper.writeUuid(syncRequest.getUuid(), byteBuf);
         TypeHelper.writeUuid(syncRequest.getMessageUuid(), byteBuf);
         if (TypeHelper.isCompactWire()) {
@@ -42,7 +61,7 @@ public class SyncRequestEncoder implements Encoder {
         TypeHelper.writeString(syncRequest.getApplicationName(), byteBuf);
         TypeHelper.writeString(syncRequest.getKey(), byteBuf);
         if (syncRequest.getOperationType().equals(Constants.MESSAGE_TYPE_UPDATE)) {
-            compressed = PayloadCodec.write(syncRequest.getValue(), byteBuf, allowCompression);
+            compressed = valueCodec.write(syncRequest.getValue(), byteBuf, allowCompression);
         } else if (syncRequest.getOperationType().equals(Constants.MESSAGE_TYPE_INCREMENTAL_UPDATE)) {
             TypeHelper.writeUuid(syncRequest.getBaseMessageUuid(), byteBuf);
             TypeHelper.writeString(syncRequest.getAtomicOperation(), byteBuf);
@@ -50,7 +69,6 @@ public class SyncRequestEncoder implements Encoder {
         }
         byteBuf.writeLong(syncRequest.getLastUpdate().getTime());
         byteBuf.writeInt(syncRequest.getLastUpdateServerId());
-        byteBuf.writeInt(syncRequest.getFromId());
         return compressed;
     }
 

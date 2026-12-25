@@ -1,18 +1,19 @@
 # 带宽优化源码版本归档
 
-`ripple-bandwidth.bundle` 保存原版及优化版的 Git 提交、分支和标签，不包含编译产物。原版源码仍在上一级的 `Ripple/` 中。
+`ripple-bandwidth.bundle` 保存原版及优化版的 Git 提交、分支和标签，不包含编译产物。上一级的 [Ripple/](../Ripple/) 现为课程期末版本，原版可从 bundle 中的 `bandwidth-v0-original` 标签导出。
 
 ## 恢复实验所需的版本标签
 
-在本项目根目录执行以下命令。`Ripple/` 若已有独立 Git 仓库，可跳过第一条命令；请先保存该目录内自己的修改。
+以下步骤仅适用于复现实验。请在仓库外的独立副本中操作，以免在期末源码目录创建嵌套仓库。以外层 `Ripple/` 为当前目录，选择一个尚不存在的目标路径：
 
 ```bash
-git -C Ripple init
-git -C Ripple fetch ../source_versions/ripple-bandwidth.bundle 'refs/heads/master:refs/remotes/archive/master' 'refs/tags/*:refs/tags/*'
-git -C Ripple reset --mixed refs/remotes/archive/master
+git clone --sparse .. ../../ripple-experiment
+git -C ../../ripple-experiment sparse-checkout set Ripple/bandwidth_test
+git clone --branch master source_versions/ripple-bandwidth.bundle ../../ripple-experiment/Ripple/Ripple
+cd ../../ripple-experiment/Ripple
 ```
 
-最后一条命令设置原版基准的 Git 索引，不覆盖工作区文件。`bandwidth_test/optimization_suite.py` 会按标签导出并构建源码，不切换工作区。
+该副本中 `Ripple/` 是带实验标签的独立仓库，和 `bandwidth_test/` 并列。`bandwidth_test/optimization_suite.py` 会按标签导出并构建源码，不切换工作区。
 
 | 标签 | 用途 |
 | --- | --- |
@@ -23,11 +24,11 @@ git -C Ripple reset --mixed refs/remotes/archive/master
 | `bandwidth-v1-stable` | 带共同稳定性修复的紧凑编码实验基准 |
 | `bandwidth-v2-stable` | 带共同稳定性修复的自适应优化实验基准 |
 
-也可独立查看完整版本历史：
+如果只需查看归档历史，可另从外层 `Ripple/` 运行：
 
 ```bash
-git clone source_versions/ripple-bandwidth.bundle Ripple-versions
-git -C Ripple-versions log --all --oneline --decorate
+git clone --branch master source_versions/ripple-bandwidth.bundle ../../Ripple-versions-archive
+git -C ../../Ripple-versions-archive log --all --oneline --decorate
 ```
 
 ## 在线查看版本
@@ -57,7 +58,7 @@ git -C Ripple-versions log --all --oneline --decorate
 - 对比：<https://github.com/yuan-jc/oop_class/compare/main...ripple/optimized-v2-stable>
 - 代码树：<https://github.com/yuan-jc/oop_class/tree/ripple/optimized-v2-stable/Ripple/Ripple>
 
-注意：标签指向的提交把 Ripple 项目放在**仓库根目录**，并且历史根是 Ripple 上游提交（`468e9cb`），与本仓库 `main` 没有共同祖先，因此只适合按标签导出源码或两两对比，不能直接与 `main` 合并。`ripple/optimized-v2-stable` 则是 `main` 的正常后代，可以合并。
+注意：标签指向的提交把 Ripple 项目放在**仓库根目录**，并且历史根是 Ripple 上游提交（`468e9cb`），与本仓库 `main` 没有共同祖先，因此只适合按标签导出源码或两两对比，不能直接与 `main` 合并。`ripple/optimized-v2-stable` 为从早期 `main` 分出的历史实验分支，不是期末源码。
 
 bundle 继续保留：它是离线、单文件、不依赖远端的完整备份。
 
