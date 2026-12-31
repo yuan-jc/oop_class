@@ -48,6 +48,7 @@ public class IncrementalUpdateResponseHandler implements Handler {
         LOGGER.info("[IncrementalUpdateResponseHandler] [{}:{}<-->{}:{}] Receive INCREMENTAL_UPDATE response. UUID = {}, Success = {}"
                 , localAddress.getHostString(), localAddress.getPort(), remoteAddress.getHostString()
                 , remoteAddress.getPort(), incrementalUpdateResponse.getUuid(), incrementalUpdateResponse.isSuccess());
+        if (incrementalUpdateResponse.isSuccess()) getRippleClient().confirmPublication(incrementalUpdateResponse.getUuid());
         return null;
     }
 }

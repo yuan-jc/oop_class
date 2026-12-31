@@ -1,0 +1,54 @@
+OUTBOX trial=1 targets=0 rows=0 growth=200704 commitMs=325.82
+OUTBOX trial=1 targets=1 rows=128 growth=229376 commitMs=341.96
+OUTBOX trial=1 targets=2 rows=256 growth=258048 commitMs=340.37
+OUTBOX trial=2 targets=1 rows=128 growth=229376 commitMs=323.35
+OUTBOX trial=2 targets=2 rows=256 growth=258048 commitMs=328.38
+OUTBOX trial=2 targets=0 rows=0 growth=200704 commitMs=296.96
+OUTBOX trial=3 targets=2 rows=256 growth=258048 commitMs=345.64
+OUTBOX trial=3 targets=0 rows=0 growth=200704 commitMs=280.46
+OUTBOX trial=3 targets=1 rows=128 growth=229376 commitMs=314.35
+[INFO] Tests run: 40, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 30, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 17, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+
+python scripts/test-durable.py
+4.23s PASS cumulative=1 same UUID + value on A/B/C, pending=0
+4.24s PUT cut 36/73 bytes
+5.54s PASS cumulative=2 same UUID + value on A/B/C, pending=0
+5.58s peer cut 70/140 bytes
+6.72s PASS cumulative=3 same UUID + value on A/B/C, pending=0
+6.76s subscriber cut 73/146 bytes
+7.92s PASS cumulative=4 same UUID + value on A/B/C, pending=0
+7.99s PUT dropped response type=11
+8.02s subscriber dropped response type=5
+8.02s peer dropped response type=5
+9.24s PASS cumulative=5 same UUID + value on A/B/C, pending=0
+9.38s subscriber offline, A pending=1; killing A and reopening its database
+14.82s PASS cumulative=6 same UUID + value on A/B/C, pending=0
+15.02s PASS cumulative=7 same UUID + value on A/B/C, pending=0
+19.93s PASS cumulative=8 same UUID + value on A/B/C, pending=0
+19.93s PASS publisher restart, server restart, subscription restoration and ACK loss
+
+python scripts/test-durable.py --packed
+4.26s PASS cumulative=1 same UUID + value on A/B/C, pending=0
+4.31s PUT cut 24/48 bytes
+5.51s PASS cumulative=2 same UUID + value on A/B/C, pending=0
+5.60s peer cut 41/82 bytes
+6.82s PASS cumulative=3 same UUID + value on A/B/C, pending=0
+6.91s subscriber cut 44/88 bytes
+10.39s PASS cumulative=4 same UUID + value on A/B/C, pending=0
+10.45s PUT dropped response type=11
+10.48s subscriber dropped response type=5
+10.49s peer dropped response type=5
+11.78s PASS cumulative=5 same UUID + value on A/B/C, pending=0
+11.91s subscriber offline, A pending=1; killing A and reopening its database
+17.58s PASS cumulative=6 same UUID + value on A/B/C, pending=0
+17.77s PASS cumulative=7 same UUID + value on A/B/C, pending=0
+20.51s PASS cumulative=8 same UUID + value on A/B/C, pending=0
+20.51s PASS publisher restart, server restart, subscription restoration and ACK loss
+20.58s PASS cumulative=9 same UUID + value on A/B/C, pending=0
+20.59s compressed peer=1 subscriber=1
+20.62s cut batch of 2 entries at 77/155 bytes
+21.93s PASS cumulative=25 same UUID + value on A/B/C, pending=0
+21.93s PASS 25 unique IDs at A/B/C, batch frames=3, pending=0

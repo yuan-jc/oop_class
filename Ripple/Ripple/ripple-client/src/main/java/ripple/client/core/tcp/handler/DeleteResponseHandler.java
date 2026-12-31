@@ -45,6 +45,7 @@ public class DeleteResponseHandler implements Handler {
         LOGGER.info("[DeleteResponseHandler] [{}:{}<-->{}:{}] Receive DELETE response. UUID = {}, Success = {}"
                 , localAddress.getHostString(), localAddress.getPort(), remoteAddress.getHostString()
                 , remoteAddress.getPort(), deleteResponse.getUuid(), deleteResponse.isSuccess());
+        if (deleteResponse.isSuccess()) getRippleClient().confirmPublication(deleteResponse.getUuid());
         return null;
     }
 }

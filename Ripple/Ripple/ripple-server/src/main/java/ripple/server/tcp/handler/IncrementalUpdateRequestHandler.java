@@ -55,7 +55,7 @@ public class IncrementalUpdateRequestHandler implements Handler {
                 , incrementalUpdateRequest.getAtomicOperation(), incrementalUpdateRequest.getValue());
 
 
-        boolean result = this.getNode().incrementalUpdate(incrementalUpdateRequest.getApplicationName()
+        boolean result = this.getNode().incrementalUpdate(incrementalUpdateRequest.getUuid(), incrementalUpdateRequest.getApplicationName()
                 , incrementalUpdateRequest.getKey(), incrementalUpdateRequest.getBaseMessageUuid()
                 , incrementalUpdateRequest.getAtomicOperation(), incrementalUpdateRequest.getValue());
 

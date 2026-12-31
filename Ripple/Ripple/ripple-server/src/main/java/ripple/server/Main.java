@@ -106,7 +106,7 @@ public class Main {
                 nodeList.add(metadata);
             }
             server.getNode().setNodeList(nodeList);
-            server.start();
+            if (!server.start()) throw new IllegalStateException("Cannot start Ripple server");
             LOGGER.info("[Main] Ripple Server started. The API port is {}. The UI port is {}. The storage location is {}."
                     , server.getApiPort(), server.getUiPort(), server.getNode().getStorage().getLocation());
             LOGGER.info("[Main] Nodes in the cluster:");

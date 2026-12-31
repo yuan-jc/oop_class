@@ -49,6 +49,13 @@ import ripple.client.core.ui.RemoveSubscriptionServlet;
 import ripple.client.core.ui.ServerInfoServlet;
 import ripple.client.core.ui.StyleServlet;
 import ripple.client.helper.Api;
+import ripple.common.delivery.SqliteJournal;
+import ripple.common.storage.MessagePersistence;
+import ripple.common.tcp.Message;
+import ripple.common.tcp.message.Result;
+import ripple.common.tcp.message.PutRequest;
+import ripple.common.tcp.message.DeleteRequest;
+import ripple.common.tcp.message.IncrementalUpdateRequest;
 import ripple.common.ClientListCache;
 import ripple.common.entity.AbstractMessage;
 import ripple.common.entity.ClientMetadata;
@@ -80,6 +87,19 @@ import java.util.concurrent.ExecutionException;
  * @author Zhen Tang
  */
 public class RippleClient {
+    private final DurablePublisher publisher;
+    private final SqliteJournal journal;
+
+    public Result acceptSync(AbstractMessage message) {
+        return journal == null ? MessagePersistence.store(getStorage(), message)
+                : journal.accept(message, java.util.Collections.emptyList());
+    }
+
+
+    public void confirmPublication(UUID id) {
+        if (publisher != null) publisher.confirmed(id);
+    }
+
     private static final Logger LOGGER = LoggerFactory.getLogger(RippleClient.class);
     private Worker worker;
     private Thread workingThread;
@@ -94,7 +114,7 @@ public class RippleClient {
     private List<Channel> connectedNodes;
 
     private Server server;
-    private boolean running;
+    private volatile boolean running;
     private List<NodeMetadata> nodeList;
     private Map<Item, NodeMetadata> mappingCache;
     private Map<Item, NodeMetadata> subscriptions;
@@ -109,6 +129,18 @@ public class RippleClient {
 
     public RippleClient(List<NodeMetadata> nodeList, NodeSelector nodeSelector, String storageLocation, String address, String language) {
         this.setStorage(StorageBackends.configured(storageLocation, 3));
+        journal = SqliteJournal.configured(getStorage());
+        publisher = journal == null ? null : new DurablePublisher(journal, (endpoint, request) -> {
+            for (NodeMetadata peer : getNodeList()) {
+                if (peer.getAddress().equals(endpoint.getAddress()) && peer.getPort() == endpoint.getPort()) {
+                    serverConnections.connect(peer, peer.getAddress(), peer.getPort()).thenAccept(channel -> {
+                        if (channel.isActive() && channel.isWritable()) channel.writeAndFlush(request);
+                    });
+                    return;
+                }
+            }
+            throw new IllegalStateException("Pending publication target no longer configured: " + endpoint);
+        });
         this.setRunning(false);
         this.setNodeList(nodeList);
         this.setMappingCache(new ConcurrentHashMap<>());
@@ -361,9 +393,24 @@ public class RippleClient {
         return item;
     }
 
+    private void publish(String app, String key, Message request) {
+        if (!isRunning()) throw new IllegalStateException("Publisher not started");
+        NodeMetadata peer = resolveServerNode(new Item(app, key));
+        request.setUuid(UUID.randomUUID());
+        publisher.submit(new ClientMetadata(peer.getAddress(), peer.getPort()), request);
+    }
+
     public void put(String applicationName, String key, String value) {
         if (!this.isRunning()) {
             this.start();
+        }
+        if (publisher != null) {
+            PutRequest request = new PutRequest();
+            request.setApplicationName(applicationName);
+            request.setKey(key);
+            request.setValue(value);
+            publish(applicationName, key, request);
+            return;
         }
         Channel channel = this.findOrConnectToServer(applicationName, key);
         Api.putAsync(channel, applicationName, key, value);
@@ -374,6 +421,13 @@ public class RippleClient {
         if (!this.isRunning()) {
             this.start();
         }
+        if (publisher != null) {
+            DeleteRequest request = new DeleteRequest();
+            request.setApplicationName(applicationName);
+            request.setKey(key);
+            publish(applicationName, key, request);
+            return;
+        }
         Channel channel = this.findOrConnectToServer(applicationName, key);
         Api.deleteAsync(channel, applicationName, key);
         // this.refreshItem(applicationName, key);
@@ -383,6 +437,16 @@ public class RippleClient {
             , String atomicOperation, String value) {
         if (!this.isRunning()) {
             this.start();
+        }
+        if (publisher != null) {
+            IncrementalUpdateRequest request = new IncrementalUpdateRequest();
+            request.setApplicationName(applicationName);
+            request.setKey(key);
+            request.setBaseMessageUuid(baseMessageUuid);
+            request.setAtomicOperation(atomicOperation);
+            request.setValue(value);
+            publish(applicationName, key, request);
+            return;
         }
         Channel channel = this.findOrConnectToServer(applicationName, key);
         Api.incrementalUpdateAsync(channel, applicationName, key, baseMessageUuid, atomicOperation, value);
@@ -582,10 +646,10 @@ public class RippleClient {
 
             this.setUiPort(serverConnector.getLocalPort());
 
+            this.setRunning(true);
             this.setWorkingThread(new Thread(this.getWorker()));
             this.getWorkingThread().start();
-
-            this.setRunning(true);
+            if (publisher != null) publisher.start();
             return true;
         } catch (Exception exception) {
             exception.printStackTrace();
@@ -598,6 +662,7 @@ public class RippleClient {
             return true;
         }
         try {
+            if (publisher != null) publisher.stop();
             this.getWorkingThread().interrupt();
             this.getServer().stop();
             CountDownLatch lock = new CountDownLatch(2);

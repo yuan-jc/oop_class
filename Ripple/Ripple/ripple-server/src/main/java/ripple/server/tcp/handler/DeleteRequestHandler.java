@@ -51,7 +51,7 @@ public class DeleteRequestHandler implements Handler {
                 , localAddress.getHostString(), localAddress.getPort(), remoteAddress.getHostString()
                 , remoteAddress.getPort(), deleteRequest.getUuid(), deleteRequest.getApplicationName(), deleteRequest.getKey());
 
-        boolean result = this.getNode().delete(deleteRequest.getApplicationName(), deleteRequest.getKey());
+        boolean result = this.getNode().delete(deleteRequest.getUuid(), deleteRequest.getApplicationName(), deleteRequest.getKey());
 
         DeleteResponse deleteResponse = new DeleteResponse();
         deleteResponse.setUuid(deleteRequest.getUuid());

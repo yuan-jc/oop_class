@@ -138,6 +138,7 @@ public class SqliteAckService implements AckService {
         synchronized (this.getLock(messageUuid)) {
             try {
                 Ack ack = this.getAck(messageUuid);
+                if (ack == null) return false;
                 if (!ack.getAckNodes().contains(serverId)) {
                     ack.getAckNodes().add(serverId);
                 }

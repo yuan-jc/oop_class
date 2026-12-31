@@ -42,7 +42,12 @@ public class Worker implements Runnable {
             try {
                 LOGGER.info("[Worker] Gathering CPU usage of servers for every {} ms.", INTERVAL);
                 for (NodeMetadata nodeMetadata : this.getRippleClient().getNodeList()) {
-                    this.getRippleClient().systemInfo(nodeMetadata.getId());
+                    try {
+                        this.getRippleClient().systemInfo(nodeMetadata.getId());
+                    } catch (IllegalStateException offline) {
+                        // A failed sample must not bypass the sleep and spin during an outage.
+                        LOGGER.debug("CPU sample unavailable for server {}", nodeMetadata.getId());
+                    }
                 }
                 Thread.sleep(INTERVAL);
             } catch (InterruptedException exception) {

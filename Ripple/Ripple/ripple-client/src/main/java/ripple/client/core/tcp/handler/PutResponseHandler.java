@@ -48,6 +48,7 @@ public class PutResponseHandler implements Handler {
         LOGGER.info("[PutResponseHandler] [{}:{}<-->{}:{}] Receive PUT response. UUID = {}, Success = {}"
                 , localAddress.getHostString(), localAddress.getPort(), remoteAddress.getHostString()
                 , remoteAddress.getPort(), putResponse.getUuid(), putResponse.isSuccess());
+        if (putResponse.isSuccess()) getRippleClient().confirmPublication(putResponse.getUuid());
         return null;
     }
 }

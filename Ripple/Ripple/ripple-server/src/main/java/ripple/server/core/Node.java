@@ -37,6 +37,8 @@ import ripple.common.resolver.MessageBasedResolver;
 import ripple.common.storage.MessagePersistence;
 import ripple.common.storage.Storage;
 import ripple.common.storage.StorageBackends;
+import ripple.common.delivery.SqliteJournal;
+import ripple.server.tcp.delivery.DurableReplication;
 import ripple.common.tcp.message.Result;
 import ripple.server.core.dispatcher.ClientDispatcher;
 import ripple.server.core.dispatcher.EqualDivisionClientDispatcher;
@@ -89,6 +91,7 @@ public class Node {
 
     private Tracker tracker;
     private final ReplicationFactory replicationFactory = ReplicationFactory.configured();
+    private final DurableReplication durable;
     private final DeliveryManager deliveryManager = new DeliveryManager(this);
     public DeliveryManager getDeliveryManager() { return deliveryManager; }
 
@@ -317,6 +320,8 @@ public class Node {
         this.setConnectedClients(new HashSet<>());
         this.setClientListCache(new ClientListCache());
         this.setClientDispatcher(new EqualDivisionClientDispatcher(this));
+        SqliteJournal journal = SqliteJournal.configured(getStorage());
+        durable = journal == null ? null : new DurableReplication(this, journal);
         this.updateCpuLoad(1000);
 
         if (language.equalsIgnoreCase("chinese")) {
@@ -363,37 +368,52 @@ public class Node {
     }
 
     public boolean put(String applicationName, String key, String value) {
+        return put(null, applicationName, key, value);
+    }
+
+    public boolean put(UUID operationId, String applicationName, String key, String value) {
         Date lastUpdate = new Date(System.currentTimeMillis());
         int lastUpdateServerId = this.getId();
 
         UpdateMessage message = new UpdateMessage(applicationName, key, value, lastUpdate, lastUpdateServerId);
+        if (durable != null && operationId != null) message.setUuid(operationId);
         message.setFromId(this.getId());
         Result result = this.propagateMessage(message);
 
-        return (result == Result.SUCCESS);
+        return result == Result.SUCCESS || (durable != null && result == Result.DUPLICATED);
     }
 
     public boolean incrementalUpdate(String applicationName, String key, UUID baseMessageUuid, String atomicOperation, String value) {
+        return incrementalUpdate(null, applicationName, key, baseMessageUuid, atomicOperation, value);
+    }
+
+    public boolean incrementalUpdate(UUID operationId, String applicationName, String key, UUID baseMessageUuid, String atomicOperation, String value) {
         Date lastUpdate = new Date(System.currentTimeMillis());
         int lastUpdateServerId = this.getId();
 
         IncrementalUpdateMessage message = new IncrementalUpdateMessage(applicationName, key
                 , baseMessageUuid, atomicOperation, value, lastUpdate, lastUpdateServerId);
+        if (durable != null && operationId != null) message.setUuid(operationId);
         message.setFromId(this.getId());
         Result result = this.propagateMessage(message);
 
-        return (result == Result.SUCCESS);
+        return result == Result.SUCCESS || (durable != null && result == Result.DUPLICATED);
     }
 
     public boolean delete(String applicationName, String key) {
+        return delete(null, applicationName, key);
+    }
+
+    public boolean delete(UUID operationId, String applicationName, String key) {
         Date lastUpdate = new Date(System.currentTimeMillis());
         int lastUpdateServerId = this.getId();
 
         DeleteMessage message = new DeleteMessage(applicationName, key, lastUpdate, lastUpdateServerId);
+        if (durable != null && operationId != null) message.setUuid(operationId);
         message.setFromId(this.getId());
         Result result = this.propagateMessage(message);
 
-        return (result == Result.SUCCESS);
+        return result == Result.SUCCESS || (durable != null && result == Result.DUPLICATED);
     }
 
     public synchronized Result propagateMessage(final AbstractMessage message) {
@@ -405,6 +425,14 @@ public class Node {
     }
 
     private Result propagate(final AbstractMessage message, boolean forward) {
+        if (durable != null) {
+            try {
+                return durable.accept(message, message.getLastUpdateServerId() == getId());
+            } catch (IllegalStateException failure) {
+                LOGGER.warn("Cannot commit delivery tasks for {}", message.getUuid(), failure);
+                return Result.STORAGE_FAILURE;
+            }
+        }
         if (!deliveryManager.hasCapacity() && !getStorage().getMessageService().exist(message.getUuid())) return Result.STORAGE_FAILURE;
         Result result = MessagePersistence.store(this.getStorage(), message);
         if (result != Result.SUCCESS) {
@@ -498,6 +526,7 @@ public class Node {
             return true;
         }
         try {
+            if (durable != null) durable.validateConfiguration();
             this.setApiServer(new NettyServer(this, this.getAddress(), this.getApiPort()));
             this.getApiServer().start();
             this.setApiPort(this.getApiServer().getPort());
@@ -516,6 +545,7 @@ public class Node {
                 this.setExecutorService(Executors.newCachedThreadPool());
             }
 
+            if (durable != null) durable.start();
             this.setRunning(true);
             return true;
         } catch (Exception exception) {
@@ -530,9 +560,10 @@ public class Node {
         }
 
         try {
+            if (durable != null) durable.stop();
             this.getApiServer().stop();
             this.getUiServer().stop();
-            this.getWorkingThread().interrupt();
+            if (this.getWorkingThread() != null) this.getWorkingThread().interrupt();
 
             this.executorService.shutdown();
 
@@ -553,6 +584,7 @@ public class Node {
         }
         Set<ClientMetadata> subscribers = this.getSubscription().get(item);
         ClientMetadata clientMetadata = new ClientMetadata(callbackAddress, callbackPort);
+        if (durable != null) durable.subscription(applicationName, key, clientMetadata, true);
         if (!subscribers.contains(clientMetadata)) {
             subscribers.add(clientMetadata);
         }
@@ -569,6 +601,7 @@ public class Node {
         }
         Set<ClientMetadata> subscribers = this.getSubscription().get(item);
         ClientMetadata clientMetadata = new ClientMetadata(callbackAddress, callbackPort);
+        if (durable != null) durable.subscription(applicationName, key, clientMetadata, false);
         if (subscribers.contains(clientMetadata)) {
             subscribers.remove(clientMetadata);
         }

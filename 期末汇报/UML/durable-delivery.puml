@@ -1,0 +1,36 @@
+@startuml
+skinparam dpi 195
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 15
+skinparam defaultFontColor #183451
+skinparam ArrowColor #345872
+skinparam ArrowFontColor #183451
+skinparam ArrowFontSize 14
+skinparam sequenceLifeLineBorderColor #8DA7B1
+skinparam sequenceParticipantBorderColor #345872
+skinparam sequenceParticipantBackgroundColor #ECF2F7
+skinparam ClassBorderColor #446781
+skinparam ClassBackgroundColor #F1F6FA
+skinparam ClassAttributeIconSize 0
+skinparam nodesep 36
+skinparam ranksep 27
+hide circle
+hide empty members
+
+participant "客户端 C" as C
+participant "接入节点 A" as A #DFF2ED
+database "A 的 SQLite" as DB
+participant "副本节点 B" as B
+C -> A : 提交更新 M
+A -> DB : 同一事务写入 M、去重记录、B 和 C 的任务
+DB --> A : 提交成功
+A --> C : PUT 成功
+A -> B : 同步 M
+B -> B : 保存 M 与去重记录
+B -x A : 回执丢失
+A -> B : 到期重发 M，沿用消息 UUID
+B --> A : DUPLICATED
+A -> DB : 删除 B 的任务，保留 C 的任务
+
+@enduml

@@ -53,7 +53,7 @@ public class PutRequestHandler implements Handler {
                 , putRequest.getKey(), putRequest.getValue());
 
 
-        boolean result = this.getNode().put(putRequest.getApplicationName(), putRequest.getKey(), putRequest.getValue());
+        boolean result = this.getNode().put(putRequest.getUuid(), putRequest.getApplicationName(), putRequest.getKey(), putRequest.getValue());
 
         PutResponse putResponse = new PutResponse();
         putResponse.setUuid(putRequest.getUuid());

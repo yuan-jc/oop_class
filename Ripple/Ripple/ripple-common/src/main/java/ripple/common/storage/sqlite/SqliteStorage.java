@@ -10,6 +10,7 @@
 
 package ripple.common.storage.sqlite;
 
+import ripple.common.delivery.SqliteJournal;
 import ripple.common.storage.AckService;
 import ripple.common.storage.ItemService;
 import ripple.common.storage.MessageService;
@@ -27,6 +28,12 @@ import java.sql.Statement;
 public class SqliteStorage implements Storage {
     private String location;
     private Connection connection;
+    private SqliteJournal journal;
+
+    public synchronized SqliteJournal journal() {
+        if (journal == null) journal = new SqliteJournal(location);
+        return journal;
+    }
     private ItemService itemService;
     private MessageService messageService;
     private AckService ackService;
@@ -143,7 +150,8 @@ public class SqliteStorage implements Storage {
     }
 
     @Override
-    public void close() {
+    public synchronized void close() {
+        if (journal != null) journal.close();
         try {
             if (this.getConnection() != null) {
                 this.getConnection().close();

@@ -19,7 +19,6 @@ import ripple.common.entity.AbstractMessage;
 import ripple.common.entity.Constants;
 import ripple.common.entity.DeleteMessage;
 import ripple.common.entity.IncrementalUpdateMessage;
-import ripple.common.storage.MessagePersistence;
 import ripple.common.entity.UpdateMessage;
 import ripple.common.tcp.Handler;
 import ripple.common.tcp.Message;
@@ -98,7 +97,7 @@ public class SyncRequestHandler implements Handler {
                     , syncRequest.getValue(), syncRequest.getLastUpdate(), syncRequest.getLastUpdateServerId());
         }
 
-        Result result = MessagePersistence.store(this.getRippleClient().getStorage(), msg);
+        Result result = getRippleClient().acceptSync(msg);
 
         // For logging
         try {
