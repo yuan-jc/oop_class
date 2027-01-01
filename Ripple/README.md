@@ -14,7 +14,7 @@
 
 ## 期末版本
 
-[期末报告](../期末汇报/Ripple带宽优化与面向对象设计报告（修订稿）.pdf)中的带宽测量基于提交 `85dfe4b`。对应的[评测工具](../bench/)和[实验结果](../bench/REPORT.md)单独归档。课程工程随后对正文压缩与批量复制做了策略重构，并加入[断网补发与去重](Ripple/documents/DurableDelivery.zh-cn.md)。详见 [UML 对照图](../期末汇报/UML/)、[批量复制](Ripple/documents/BatchReplication.zh-cn.md)和[交付协议](Ripple/documents/DeliveryProtocol.zh-cn.md)。
+[期末报告](../Ripple带宽优化报告.pdf)中的带宽测量基于提交 `85dfe4b`。对应的[评测工具](../bench/)和[实验结果](../bench/REPORT.md)单独归档。课程工程随后对正文压缩与批量复制做了策略重构，并加入[断网补发与去重](Ripple/documents/DurableDelivery.zh-cn.md)。详见 [UML 对照图](../期末汇报/UML/)、[批量复制](Ripple/documents/BatchReplication.zh-cn.md)和[交付协议](Ripple/documents/DeliveryProtocol.zh-cn.md)。
 
 进入内层 `Ripple/` 执行 `mvn package` 即可运行测试并打包。Windows 上可用 `start-demo.cmd` 启动双端演示，详见[本地演示说明](Ripple/documents/LocalDemo.zh-cn.md)。下方带宽测试工具和历史数据对应各自的实验版本，不是本次重测结果。
 

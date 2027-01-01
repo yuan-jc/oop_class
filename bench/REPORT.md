@@ -1,6 +1,6 @@
 # Ripple 带宽优化评测报告
 
-2026 年 12 月 21 日的十组实验使用提交 `85dfe4bcd3a00888bd855e81bc2676e651ef5045`。数据采集早于策略重构和断网补发功能。第 9 章的故障测试与运行成本另见[期末报告](../期末汇报/Ripple带宽优化与面向对象设计报告（修订稿）.pdf)和[测试记录](../Ripple/Ripple/documents/DurableDelivery.validation.txt)。
+2026 年 12 月 21 日的十组实验使用提交 `85dfe4bcd3a00888bd855e81bc2676e651ef5045`。数据采集早于策略重构和断网补发功能。第 9 章的故障测试与运行成本另见[期末报告](../Ripple带宽优化报告.pdf)和[测试记录](../Ripple/Ripple/documents/DurableDelivery.validation.txt)。
 
 - 环境：WSL2 Ubuntu 24.04，OpenJDK `1.8.0_514`，Python 3.12.3
 - 拓扑：3 个服务端，每个服务端独立 netns + veth 桥接；1 个 publisher；1 个 subscriber 固定连接 server-1；`storage-backend=memory`

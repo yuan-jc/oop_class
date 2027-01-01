@@ -5,7 +5,7 @@
 ## 期末项目：Ripple 弱网带宽优化
 
 - [源码与测试](Ripple/Ripple/) · [项目说明与实验索引](Ripple/) · [Windows 本地演示](Ripple/Ripple/documents/LocalDemo.zh-cn.md)
-- 期末报告（含第 9 章断网补发与去重） · [PDF](期末汇报/Ripple带宽优化与面向对象设计报告（修订稿）.pdf) · [Word](期末汇报/Ripple带宽优化与面向对象设计报告（修订稿）.docx)
+- 期末报告（含第 9 章断网补发与去重） · [PDF](Ripple带宽优化报告.pdf)
 - 期末演示：[PPTX](期末汇报/ppt/Ripple弱网带宽优化.pptx) · [离线 HTML](期末汇报/ppt/Ripple弱网带宽优化.html)（下载后用浏览器打开）
 - [UML 图集与 PlantUML 源文件](期末汇报/UML/) · [汇报素材](期末汇报/ppt/assets/)
 - [带宽评测工具](bench/) · [实验报告](bench/REPORT.md) · [十组测量数据](bench/archive/20261221-190045-suite-7aa83/suite-runs.csv) · [批量窗口补充测试](期末汇报/批量窗口补充测试.md)
